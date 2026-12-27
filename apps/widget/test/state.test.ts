@@ -1,0 +1,329 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answers, wordForDay, type ConfigEntry } from "@polly/sim";
+import { Clock } from "../src/net/clock";
+import { EV } from "../src/net/caps";
+import { Store, SETTLE_MS, type StoreEvent } from "../src/state";
+import { FakeRoom, Hub, kv } from "./hub";
+
+const T0 = Date.parse("2026-12-27T09:00:00Z"); // 10:00 in Berlin, but the room default is UTC
+const ROOM = "!crew:example.org";
+const DAY = "2026-12-27";
+const secret = () => wordForDay(ROOM, [] as ConfigEntry[], DAY);
+/** Accepted words that are not today's secret. */
+const misses = () => answers("en").filter((w) => w !== secret()).slice(0, 20);
+
+async function client(hub: Hub, me: string, name: string, random = 0) {
+  const room = new FakeRoom(hub, me, name);
+  const store = new Store(room, new Clock(), { kv: kv(), random: () => random });
+  const events: StoreEvent[] = [];
+  store.on((e) => events.push(e));
+  await store.load();
+  return { room, store, events };
+}
+const flush = () => vi.advanceTimersByTimeAsync(0);
+const kinds = (evs: StoreEvent[], k: StoreEvent["k"]) => evs.filter((e) => e.k === k);
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(T0); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("Store: feeding crackers", () => {
+  it("keeps an own guess pending until the room echoes it, then both clients count it", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const b = await client(hub, "@ben:example.org", "Ben");
+    const w = misses()[0]!;
+    expect(a.store.myCrackers()).toBe(2);
+    expect(await a.store.feed(w.toLowerCase())).toEqual({ ok: true });
+    expect(a.store.pending).toHaveLength(1);
+    expect(a.store.myCrackers()).toBe(1);
+    expect(a.store.board.counted).toHaveLength(0);
+    hub.deliver();
+    await flush();
+    expect(a.store.pending).toHaveLength(0);
+    expect(a.store.board.counted.map((g) => g.word)).toEqual([w]);
+    expect(b.store.board.counted.map((g) => g.word)).toEqual([w]);
+    expect(kinds(b.events, "squawk")).toHaveLength(1);
+    expect(a.room.sent.find((s) => s.type === EV.guess)?.content).toEqual({ v: 1, day: DAY, word: w });
+  });
+
+  it("checks words before sending: unknown words, repeats and the 2-cracker cap send nothing", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const [w1, w2, w3] = misses();
+    expect(await a.store.feed("QQQQQ")).toEqual({ ok: false, reason: "unknown" });
+    expect(await a.store.feed("ABC")).toEqual({ ok: false, reason: "length" });
+    await a.store.feed(w1!);
+    expect(await a.store.feed(w1!)).toEqual({ ok: false, reason: "repeat" });
+    await a.store.feed(w2!);
+    expect(await a.store.feed(w3!)).toEqual({ ok: false, reason: "no-crackers" });
+    expect(a.room.sent.filter((s) => s.type === EV.guess)).toHaveLength(2);
+  });
+
+  it("gives the cracker back kindly when a send fails", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    a.room.failSend = true;
+    await a.store.feed(misses()[0]!);
+    expect(a.store.pending).toHaveLength(0);
+    expect(a.store.myCrackers()).toBe(2);
+    expect(kinds(a.events, "sendFailed")).toEqual([{ k: "sendFailed", what: "guess" }]);
+  });
+
+  it("settles the race for the last cracker by (server ts, event id) the same way everywhere", async () => {
+    const hub = new Hub();
+    const users = ["a", "b", "c", "d", "e"].map((x) => `@${x}:example.org`);
+    const cs = [];
+    for (const u of users) cs.push(await client(hub, u, u.slice(1, 2).toUpperCase()));
+    const ws = misses();
+    // 7 crackers eaten: a,b,c twice and d once
+    let k = 0;
+    for (const c of cs.slice(0, 3)) for (let i = 0; i < 2; i++) { await c.store.feed(ws[k++]!); vi.advanceTimersByTime(1000); }
+    await cs[3]!.store.feed(ws[k++]!);
+    hub.deliver();
+    await flush();
+    expect(cs[0]!.store.poolLeft()).toBe(1);
+    // d and e both feed the 8th cracker; e's reaches the server first
+    vi.advanceTimersByTime(1000);
+    await cs[4]!.store.feed(ws[k++]!);
+    await cs[3]!.store.feed(ws[k++]!);
+    // d sees its own echo first, e's later (reverse delivery order)
+    hub.deliver(undefined, true);
+    await flush();
+    const boards = cs.map((c) => c.store.board);
+    for (const b of boards) {
+      expect(b.counted).toHaveLength(8);
+      expect(b.counted[7]!.sender).toBe(users[4]);
+      expect(b.state).toBe("missed");
+    }
+    expect(kinds(cs[3]!.events, "rejected")).toEqual([{ k: "rejected", reason: "dozed", word: ws[8] }]);
+    expect(kinds(cs[4]!.events, "rejected")).toHaveLength(0);
+  });
+
+  it("counts a solve and settles it only after a quiet grace period", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    await a.store.feed(secret());
+    expect(a.store.settled()).toBe(false); // pending
+    hub.deliver();
+    await flush();
+    expect(a.store.board.state).toBe("solved");
+    expect(a.store.settled()).toBe(false);
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(a.store.settled()).toBe(true);
+    expect(a.store.myCrackers()).toBe(0);
+  });
+});
+
+describe("Store: passes and perch", () => {
+  it("passes a cracker to a crewmate who is a room member", async () => {
+    const hub = new Hub();
+    hub.stamp("@ann:example.org", "m.room.member", { membership: "join", displayname: "Ann" }, "@ann:example.org");
+    hub.stamp("@ben:example.org", "m.room.member", { membership: "join", displayname: "Ben" }, "@ben:example.org");
+    hub.queue = [];
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const b = await client(hub, "@ben:example.org", "Ben");
+    expect(a.store.passTargets()).toEqual(["@ben:example.org"]);
+    expect(await a.store.pass("@nobody:example.org")).toBe(false);
+    expect(await a.store.pass("@ben:example.org")).toBe(true);
+    hub.deliver();
+    await flush();
+    expect(b.store.myCrackers()).toBe(3);
+    expect(a.store.myCrackers()).toBe(1);
+    expect(kinds(b.events, "passIn")).toEqual([{ k: "passIn", from: "@ann:example.org" }]);
+  });
+
+  it("sends a perch claim only when crackers are scarce, at most every 30 s, and shows others' for 20 s", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const b = await client(hub, "@ben:example.org", "Ben");
+    a.store.perch();
+    expect(a.room.sent.filter((s) => s.type === EV.perch)).toHaveLength(0); // 8 left
+    // eat 5 crackers from other people
+    const ws = misses();
+    for (let i = 0; i < 5; i++) hub.stamp(`@p${i}:example.org`, EV.guess, { v: 1, day: DAY, word: ws[i]! });
+    hub.deliver();
+    await flush();
+    a.store.perch();
+    a.store.perch();
+    expect(a.room.sent.filter((s) => s.type === EV.perch)).toHaveLength(1);
+    hub.deliver();
+    await flush();
+    expect(b.store.perchers()).toEqual(["@ann:example.org"]);
+    vi.advanceTimersByTime(21_000);
+    b.store.tick();
+    expect(b.store.perchers()).toEqual([]);
+  });
+});
+
+describe("Store: late joiners and catch-up", () => {
+  it("asks with a hello when it knows nobody, and a peer answers with a digest that rebuilds the day", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const ws = misses();
+    await a.store.feed(ws[0]!);
+    await a.store.feed(ws[1]!);
+    hub.deliver();
+    await flush();
+    expect(a.store.board.counted).toHaveLength(2);
+    // Cleo joins; her client cannot read the older timeline (E2EE newcomer / short timeline)
+    const room = new FakeRoom(hub, "@cleo:example.org", "Cleo");
+    hub.hideTimelineFrom.add(room);
+    const c = new Store(room, new Clock(), { kv: kv(), random: () => 0 });
+    await c.load();
+    expect(c.board.counted).toHaveLength(0);
+    expect(room.sent.map((s) => s.type)).toContain(EV.hello);
+    hub.deliver();
+    await flush();
+    expect(a.store.digestScheduled).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(a.room.sent.some((s) => s.type === EV.digest)).toBe(true);
+    hub.deliver();
+    await flush();
+    expect(c.board.counted.map((g) => g.word)).toEqual(a.store.board.counted.map((g) => g.word));
+    expect(c.myCrackers()).toBe(2);
+  });
+
+  it("lets only one peer answer a hello: the later responder cancels when the first digest arrives", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const b = await client(hub, "@ben:example.org", "Ben");
+    hub.stamp("@ann:example.org", EV.guess, { v: 1, day: DAY, word: misses()[0]! });
+    hub.stamp("@ben:example.org", EV.guess, { v: 1, day: DAY, word: misses()[1]! });
+    hub.deliver();
+    await flush();
+    hub.stamp("@zoe:example.org", EV.hello, { v: 1 });
+    hub.deliver();
+    await flush();
+    expect(a.store.digestScheduled && b.store.digestScheduled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000); // ann (rank 0) answers at ~500 ms
+    hub.deliver();
+    await flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const digests = hub.log.filter((e) => e.type === EV.digest);
+    expect(digests.map((e) => e.sender)).toEqual(["@ann:example.org"]);
+  });
+
+  it("validates digests: junk entries are dropped, good ones merged add-only", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const w = misses()[0]!;
+    hub.stamp("@x:example.org", EV.digest, { v: 1, days: [{ day: DAY, guesses: [["@bob:example.org", w, T0 - 1000, "$real1"], ["not-an-mxid", w, 1, "$x"], ["@bob:example.org", w, "soon", "$y"]], passes: "nope" }, "junk"] });
+    hub.stamp("@x:example.org", EV.digest, { v: 2, days: [] });
+    hub.deliver();
+    await flush();
+    expect(a.store.board.counted.map((g) => g.id)).toEqual(["$real1"]);
+    expect(a.store.known.get("$real1")?.src).toBe("digest");
+  });
+
+  it("rebuilds the streak from another player's ledger and caches events for a reload", async () => {
+    const hub = new Hub();
+    hub.stamp("@ann:example.org", EV.ledger, { v: 1, ts: T0 - 5000, name: "Ann", days: [["2026-12-26", 1, 3], ["2026-12-25", 1, 5]], recent: [] }, "@ann:example.org");
+    hub.queue = [];
+    const store = kv();
+    const room = new FakeRoom(hub, "@ben:example.org", "Ben");
+    const b = new Store(room, new Clock(), { kv: store });
+    await b.load();
+    expect(b.view.crew.streak).toBe(2);
+    expect(b.name("@ann:example.org")).toBe("Ann");
+    hub.stamp("@ann:example.org", EV.guess, { v: 1, day: DAY, word: misses()[0]! });
+    hub.deliver();
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    // a reload with no readable timeline still knows today's guess from the cache
+    hub.hideTimelineFrom.add(room);
+    const again = new Store(room, new Clock(), { kv: store });
+    await again.load();
+    expect(again.board.counted).toHaveLength(1);
+  });
+
+  it("drops ledgers written into someone else's state key", async () => {
+    const hub = new Hub();
+    hub.stamp("@eve:example.org", EV.ledger, { v: 1, ts: T0, days: [["2026-12-26", 1, 1]], recent: [] }, "@ann:example.org");
+    hub.queue = [];
+    const b = await client(hub, "@ben:example.org", "Ben");
+    expect(b.store.ledgers.size).toBe(0);
+  });
+});
+
+describe("Store: own ledger", () => {
+  it("writes its own ledger as state once a day has finished, and not again when nothing changed", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    await a.store.feed(secret());
+    hub.deliver();
+    await flush();
+    await vi.advanceTimersByTimeAsync(40_000);
+    const writes = a.room.sent.filter((s) => s.type === EV.ledger);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.state_key).toBe("@ann:example.org");
+    expect(writes[0]!.content.days).toEqual([[DAY, 1, 1]]);
+    expect(await a.store.writeLedger()).toBe(false);
+  });
+
+  it("falls back to the timeline when the room does not let members write state", async () => {
+    const hub = new Hub();
+    hub.forbidState.add("@ann:example.org");
+    const a = await client(hub, "@ann:example.org", "Ann");
+    await a.store.feed(secret());
+    hub.deliver();
+    await flush();
+    await vi.advanceTimersByTimeAsync(40_000);
+    const ledgers = hub.log.filter((e) => e.type === EV.ledger);
+    expect(ledgers).toHaveLength(1);
+    expect(ledgers[0]!.state_key).toBeUndefined();
+  });
+
+  it("uses the power levels to skip the state attempt up front", async () => {
+    const hub = new Hub();
+    hub.stamp("@admin:example.org", "m.room.power_levels", { users: { "@admin:example.org": 100 }, state_default: 50, events: {} }, "");
+    hub.queue = [];
+    const a = await client(hub, "@ann:example.org", "Ann");
+    expect(a.store.canConfigure()).toBe(false);
+    await a.store.feed(secret());
+    hub.deliver();
+    await flush();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(a.room.sent.filter((s) => s.type === EV.ledger).map((s) => s.state_key)).toEqual([undefined]);
+  });
+});
+
+describe("Store: config", () => {
+  it("sends a config that starts tomorrow and never re-words today", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const before = a.store.board.secret;
+    expect(await a.store.setConfig("de", "Europe/Berlin")).toBe(true);
+    hub.deliver();
+    await flush();
+    expect(a.store.board.lang).toBe("en");
+    expect(a.store.board.secret).toBe(before);
+    expect(a.store.upcomingConfig()).toEqual({ since: "2026-12-28", lang: "de", tz: "Europe/Berlin" });
+    vi.setSystemTime(Date.parse("2026-12-28T00:30:00Z")); // day 27 still ran on UTC, so it ends at UTC midnight
+    a.store.tick();
+    expect(a.store.today).toBe("2026-12-28");
+    expect(a.store.lang()).toBe("de");
+  });
+});
+
+describe("Store: medals and progress", () => {
+  it("reports earned medals once with the localised name, swallows the refusal and keeps stars in 0..3", async () => {
+    const hub = new Hub();
+    const room = new FakeRoom(hub, "@ann:example.org", "Ann");
+    const store = new Store(room, new Clock(), { kv: kv(), lang: () => "de" });
+    const events: StoreEvent[] = [];
+    store.on((e) => events.push(e));
+    await store.load();
+    await store.feed(secret());
+    hub.deliver();
+    await flush();
+    const medals = room.marcadeCalls.filter(([a]) => a === "io.marcade.medal").map(([, d]) => d as { id: string; name: string });
+    expect(medals.map((m) => m.id).sort()).toEqual(["early_bird", "first_cracker", "polly_said_it"]);
+    expect(medals.find((m) => m.id === "first_cracker")!.name).toBe("Erster Keks");
+    expect(kinds(events, "medal")).toHaveLength(1);
+    const progress = room.marcadeCalls.filter(([a]) => a === "io.marcade.progress").map(([, d]) => d);
+    expect(progress).toEqual([{ stars: 3, level: 1 }]);
+    // a second fold does not repeat anything
+    store.recompute();
+    expect(room.marcadeCalls.filter(([a]) => a === "io.marcade.medal")).toHaveLength(3);
+  });
+});

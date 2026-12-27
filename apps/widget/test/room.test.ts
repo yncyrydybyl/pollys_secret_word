@@ -1,0 +1,171 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { capabilitiesFor, EV, FORBIDDEN, NS, STATE_TYPES, TIMELINE_TYPES } from "../src/net/caps";
+import { Clock, parseAnchor, parseClockParams } from "../src/net/clock";
+import { MarcadeReporter } from "../src/net/marcade";
+import { LOCAL_LOG, LOCAL_MAX, LocalRoom, localMxid, toEv, type RoomEvent } from "../src/net/room";
+import { kv } from "./hub";
+
+/** Two BroadcastChannel ends wired to each other (each tab hears the others, never itself). */
+function channels(n: number) {
+  const ends = Array.from({ length: n }, () => ({ onmessage: null as ((m: MessageEvent) => void) | null, postMessage(_: unknown) {} }));
+  ends.forEach((end, i) => {
+    end.postMessage = (data: unknown) => ends.forEach((o, j) => j !== i && o.onmessage?.({ data } as MessageEvent));
+  });
+  return ends as unknown as BroadcastChannel[];
+}
+
+describe("capabilities", () => {
+  it("asks for every game type, state for config + ledger, read-only member and power levels", () => {
+    const caps = capabilitiesFor("io.element.android.x");
+    expect(caps[0]).toBe("io.element.requires_client");
+    for (const t of STATE_TYPES) {
+      expect(caps).toContain(`org.matrix.msc2762.send.state_event:${t}`);
+      expect(caps).toContain(`org.matrix.msc2762.receive.state_event:${t}`);
+    }
+    for (const t of TIMELINE_TYPES) {
+      expect(caps).toContain(`org.matrix.msc2762.send.event:${t}`);
+      expect(caps).toContain(`org.matrix.msc2762.receive.event:${t}`);
+    }
+    expect(caps).toContain("org.matrix.msc2762.receive.state_event:m.room.member");
+    expect(caps).toContain("org.matrix.msc2762.receive.state_event:m.room.power_levels#");
+    expect(caps.some((c) => c.includes("send.state_event:m.room.power_levels"))).toBe(false);
+    expect(caps.some((c) => c.includes("widgets.layout"))).toBe(false);
+    expect(new Set(caps).size).toBe(caps.length);
+  });
+
+  it("adds the layout state only in Element Web/Desktop or an unknown client", () => {
+    for (const id of ["io.element.web", ""]) expect(capabilitiesFor(id)).toContain("org.matrix.msc2762.send.state_event:io.element.widgets.layout#");
+    expect(capabilitiesFor("io.element.marcade").some((c) => c.includes("layout"))).toBe(false);
+  });
+
+  it("never asks for chat messages, encrypted events or wildcards", () => {
+    for (const c of capabilitiesFor("")) for (const f of FORBIDDEN) expect(c.endsWith(`:${f}`) || c.includes(`:${f}#`)).toBe(false);
+  });
+
+  it("keeps one namespace and documents every capability in CAPABILITIES.md", () => {
+    for (const t of Object.values(EV)) expect(t.startsWith(`${NS}.`)).toBe(true);
+    const doc = readFileSync(new URL("../CAPABILITIES.md", import.meta.url), "utf8");
+    for (const c of capabilitiesFor("")) {
+      expect(doc.includes(`\n${c}\n`), `CAPABILITIES.md lists ${c}`).toBe(true);
+    }
+  });
+});
+
+describe("LocalRoom", () => {
+  it("shares one log between tabs, delivers the own echo asynchronously and live events to other tabs", async () => {
+    vi.useFakeTimers();
+    const store = kv();
+    const [c1, c2] = channels(2);
+    let now = Date.parse("2026-12-27T10:00:00Z");
+    const a = new LocalRoom(new URLSearchParams("mode=local&name=Ann"), () => now, store, c1);
+    const b = new LocalRoom(new URLSearchParams("mode=local&name=Ben"), () => now, store, c2);
+    expect(a.me).toBe("@ann:local");
+    const gotA: RoomEvent[] = [], gotB: RoomEvent[] = [];
+    a.onEvent((e) => gotA.push(e));
+    b.onEvent((e) => gotB.push(e));
+    now += 5000;
+    const { event_id } = await a.send(EV.guess, { v: 1, day: "2026-12-27", word: "CLOUD" });
+    expect(event_id).toMatch(/^\$local-/);
+    expect(gotB.map((e) => e.event_id)).toEqual([event_id]);
+    expect(gotB[0]!.ts).toBe(now);
+    expect(gotA).toHaveLength(0); // echo not yet
+    await vi.advanceTimersByTimeAsync(50);
+    expect(gotA.map((e) => e.event_id)).toEqual([event_id]);
+    expect(b.names.get("@ann:local")).toBe("Ann");
+    expect((await b.readTimeline(EV.guess, 10)).map((e) => e.event_id)).toEqual([event_id]);
+    vi.useRealTimers();
+  });
+
+  it("reads the latest state per key and announces itself as a member", async () => {
+    const store = kv();
+    const [c1, c2] = channels(2);
+    const a = new LocalRoom(new URLSearchParams("name=Ann"), () => 1, store, c1);
+    const b = new LocalRoom(new URLSearchParams("name=Ben"), () => 2, store, c2);
+    await a.sendState(EV.ledger, a.me, { v: 1, n: 1 });
+    await a.sendState(EV.ledger, a.me, { v: 1, n: 2 });
+    await b.sendState(EV.ledger, b.me, { v: 1, n: 9 });
+    const ledgers = await b.readState(EV.ledger);
+    expect(ledgers.map((e) => e.content.n).sort()).toEqual([2, 9]);
+    expect((await b.readState(EV.ledger, a.me)).map((e) => e.content.n)).toEqual([2]);
+    const members = await a.readState("m.room.member");
+    expect(members.map((e) => e.state_key).sort()).toEqual(["@ann:local", "@ben:local"]);
+    expect(await a.readTimeline("m.room.member", 10)).toEqual([]);
+  });
+
+  it("keeps only the last 1500 events and survives a broken log", async () => {
+    const store = kv();
+    store.setItem(LOCAL_LOG, "{not json");
+    const a = new LocalRoom(new URLSearchParams("name=Ann"), () => 1, store, null);
+    for (let i = 0; i < LOCAL_MAX + 20; i++) await a.send(EV.perch, { v: 1, day: "2026-12-27" });
+    expect(JSON.parse(store.getItem(LOCAL_LOG)!)).toHaveLength(LOCAL_MAX);
+  });
+
+  it("makes stable local ids and separate rooms per &room=", () => {
+    expect(localMxid("Mia B.")).toBe("@mia-b:local");
+    expect(localMxid("!!!")).toBe("@guest:local");
+    const r = new LocalRoom(new URLSearchParams("name=A&room=family"), () => 1, kv(), null);
+    expect(r.roomId).toBe("!family:local");
+  });
+
+  it("normalises raw Matrix events and rejects junk", () => {
+    expect(toEv({ type: "x", sender: "@a:b", content: [1], origin_server_ts: 5, event_id: "$1" })).toEqual({ type: "x", sender: "@a:b", content: {}, event_id: "$1", ts: 5, state_key: undefined });
+    expect(toEv({ type: 3, sender: "@a:b" })).toBeNull();
+  });
+});
+
+describe("Clock", () => {
+  it("learns the server skew from arriving events (largest lower bound wins)", () => {
+    let real = 1_000_000;
+    const c = new Clock(() => real);
+    expect(c.now()).toBe(real);
+    c.observe(real + 4000 - 900); // server 4 s ahead, 0.9 s delivery
+    c.observe(real + 4000 - 200);
+    c.observe(real + 4000 - 2500);
+    expect(c.offset).toBe(3800);
+    real += 1000;
+    expect(c.now()).toBe(real + 3800);
+    c.observe(real + 5 * 86_400_000); // absurd: ignored
+    expect(c.offset).toBe(3800);
+  });
+
+  it("runs a shared fake clock for local tests", () => {
+    const p = parseClockParams(new URLSearchParams("clock=2026-12-27T17:59:50Z&speed=60"), 500);
+    expect(p).toEqual({ start: Date.parse("2026-12-27T17:59:50Z"), at: 500, speed: 60 });
+    let real = 500;
+    const c = new Clock(() => real, p as never);
+    real += 1000;
+    expect(new Date(c.now()).toISOString()).toBe("2026-12-27T18:00:50.000Z");
+    c.observe(1);
+    expect(parseClockParams(new URLSearchParams("clock=off"), 0)).toBe("off");
+    expect(parseClockParams(new URLSearchParams("clock=yesterday"), 0)).toBeNull();
+    expect(parseAnchor({ start: 1, at: 2, speed: -1 })).toBeNull();
+  });
+});
+
+describe("Marcade reporter", () => {
+  it("reports each medal once with an icon and the localised name, and ignores a refusing host", async () => {
+    const marcade = vi.fn().mockRejectedValue(new Error("unknown action"));
+    const r = new MarcadeReporter({ marcade });
+    expect(r.medal("sulk_buster", "de")).toBe(true);
+    expect(r.medal("sulk_buster", "de")).toBe(false);
+    expect(marcade).toHaveBeenCalledTimes(1);
+    expect(marcade.mock.calls[0]).toEqual(["io.marcade.medal", { id: "sulk_buster", name: "Schmollbrecher", icon: "💛" }]);
+    await Promise.resolve();
+  });
+
+  it("clamps progress to stars 0..3 and sends only changes", () => {
+    const marcade = vi.fn().mockResolvedValue({});
+    const r = new MarcadeReporter({ marcade });
+    expect(r.progress(7, 12)).toBe(true);
+    expect(r.progress(3, 12)).toBe(false);
+    expect(r.progress(-2, 13)).toBe(true);
+    expect(marcade.mock.calls.map((c) => c[1])).toEqual([{ stars: 3, level: 12 }, { stars: 0, level: 13 }]);
+  });
+
+  it("does nothing without a Marcade host", () => {
+    const r = new MarcadeReporter({});
+    expect(r.medal("bookworm", "en")).toBe(false);
+    expect(r.progress(1, 1)).toBe(false);
+  });
+});
