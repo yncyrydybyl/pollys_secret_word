@@ -1,0 +1,22 @@
+{
+  "name": "pollys-secret-word",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tools",
+    "dev": "npm run dev -w @polly/widget",
+    "words": "tsx tools/build-words.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "tsx": "^4.19.0",
+    "@types/node": "^22.10.0"
+  }
+}
