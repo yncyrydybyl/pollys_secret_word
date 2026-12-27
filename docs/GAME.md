@@ -60,6 +60,8 @@ You open it on your phone, look at the slate, maybe feed a cracker, and go back 
 - The room has a **language** (`en` or `de`) and a **time zone** (IANA name, e.g. `Europe/Berlin`) from the `config` state event (§6). Without a valid config: `en`, `UTC`.
 - The **day key** of an event is the calendar date `YYYY-MM-DD` of its `origin_server_ts` in the room time zone (`Intl.DateTimeFormat` with `timeZone`, wrapped in `dayKey(ts, tz)` in the sim; Intl is deterministic for a given input and is not wall-clock access). No client clock is ever used for rules; the UI clock only drives timers and the "pending" look.
 - A config change takes effect at the **next** day key after the config event's `origin_server_ts` (`since` is stored in the event and checked). Changing the language or time zone never moves or re-words the current day.
+- **First setup exception** (so a German family does not have to play its first day in English): the very first config of a room (`first: true`, no `prev`) starts on the room's current UTC day, as long as the new zone is not behind UTC at that moment (`startsToday` in `packages/sim/src/config.ts`; otherwise the normal rule applies). The UI offers it only while today has no counted guess and nothing of ours is pending: a button "Switch to German words" on the main screen when the game language and the word language differ, and the room settings say "starts right away". In a zone ahead of UTC just after local midnight the room jumps straight to the new zone's day; that UTC day had no guesses, so nothing is re-worded.
+- The main screen always says when the word language differs from the game language ("Today: English words"); without power it adds that a room moderator can change it in Settings.
 - The **secret word** of a day is `answers[lang][ pick(hash32(roomId + "|" + lang + "|" + day)) ]` with mulberry32, plus a no-repeat rule: a word that was an answer in this room in the last 365 day keys is skipped (deterministic re-draw from the same stream). To make "the days before" well defined, each (room, language) walks one chain of days from `EPOCH = 2026-01-01` (`packages/sim/src/secret.ts`); days before the epoch use the plain draw. Every room has different words.
 
 ### 3.2 Crackers (guesses)
@@ -156,7 +158,7 @@ No game server. A pure engine in `packages/sim` turns room events into the day b
 
 | type | kind | content | notes |
 |---|---|---|---|
-| `io.pollys_secret_word.config` | state, `state_key` `""` | `{v:1, lang:"en"\|"de", tz:string(≤40, IANA), since:"YYYY-MM-DD", prev?:[[since, lang, tz]] (≤8)}` | `since` must be > the day key of the event's ts (in the new zone, in UTC and in every zone in `prev`), otherwise it is read as the next such day. Only the latest state event is readable, so `prev` carries the earlier settings for past days (written by `makeConfig`). Listed under `send.state_event` so the cabinet sets it to power level 0. Element Web: without power, defaults are used and the UI says who can change it. |
+| `io.pollys_secret_word.config` | state, `state_key` `""` | `{v:1, lang:"en"\|"de", tz:string(≤40, IANA), since:"YYYY-MM-DD", prev?:[[since, lang, tz]] (≤8), first?:true}` | `since` must be > the day key of the event's ts (in the new zone, in UTC and in every zone in `prev`), otherwise it is read as the next such day. Exception: `first:true` without `prev` may start on the UTC day of the event when the new zone is not behind UTC (§3.1). Only the latest state event is readable, so `prev` carries the earlier settings for past days (written by `makeConfig`). Listed under `send.state_event` so the cabinet sets it to power level 0. Element Web: without power, defaults are used and the UI says who can change it. |
 | `io.pollys_secret_word.ledger` | state, `state_key` = own mxid (timeline fallback when state is blocked) | `{v:1, ts, name?:string(≤24), days:[[day, solved:0\|1, n:0..8]] (≤400), recent: DigestDay[] (≤14)}` | Each player writes only their own ledger. It is a cache that survives partial history: merged add-only, a day can go from unknown → napped → missed/solved and from missed → solved (only via `recent` guesses that check out), never back. |
 | `io.pollys_secret_word.guess` | timeline | `{v:1, day:"YYYY-MM-DD", word:string(5 letters)}` | The cracker. |
 | `io.pollys_secret_word.pass` | timeline | `{v:1, day, to:mxid}` | Gives one cracker. |
@@ -182,7 +184,7 @@ Output: `DayBoard {day, lang, tz, secret, counted: CountedGuess[], passes, rejec
 - No reflex timing between clients. The only race is the last cracker(s), and `(ts, event_id)` settles it the same way everywhere.
 - Own guesses are optimistic: a local `~pending-<n>` entry with "Polly is chewing ...", your key presses are locked and your crackers greyed out until the echo arrives. Pending guesses never enter digests or ledgers.
 - If the echo turns out to be rejected, Polly gives the cracker back kindly ("Polly dozed off - someone was faster. Your cracker is back.").
-- A day's end is settled only when no own event is pending and nothing new arrived for 4 s (`settleEnd`-style grace).
+- A day's end is settled only when no own event is pending and today's board (counted guesses, passes, rejections) did not change for 4 s (`settleEnd`-style grace). Ledgers and digests of other days do not restart the wait. After the day is over the letter keys are switched off; only the practice perch stays playable. Reopening a finished day greets with today's result, never with "Off you go".
 
 ### 6.4 Late joiners, reloads, E2EE (Sorting Socks pattern, playbook A6)
 
@@ -225,7 +227,7 @@ Reported with `io.marcade.medal {id, name, icon}` once per session, `.catch(() =
 |---|---|---|---|---|
 | `first_cracker` | First Cracker | Erster Keks | 🍪 | your first counted guess |
 | `polly_said_it` | Polly Said It! | Polly hat's gesagt! | 🦜 | your guess solved the day |
-| `golden_beak` | Golden Beak | Goldschnabel | ✨ | one of your guesses had 3+ crisp letters (and did not solve) |
+| `golden_beak` | Golden Beak | Goldschnabel | ✨ | one of your guesses had 3+ crisp letters (and did not solve; the hint says so: "…that is not the winning word") |
 | `crew_mind` | Crew Mind | Crew-Köpfchen | 🧠 | a day solved where 4+ different members guessed, and you were one |
 | `photo_finish` | Photo Finish | Fotofinish | 📸 | the day was solved with the 8th cracker, by anyone (you guessed that day) |
 | `early_bird` | Early Bird | Früher Vogel | 🌅 | the day was solved in at most 3 crackers (you guessed that day) |
