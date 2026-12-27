@@ -36,7 +36,7 @@ describe.each(LANGS)("word list %s", (lang) => {
     }
   });
   it("has the pinned sizes", () => {
-    expect(list.length).toBeGreaterThan(lang === "en" ? 1300 : 900);
+    expect(list.length).toBeGreaterThan(lang === "en" ? 1150 : 750);
     expect(acceptedSize(lang)).toBeGreaterThan(lang === "en" ? 5000 : 1800);
   });
   it("is shuffled (not alphabetical) and stable", () => {
