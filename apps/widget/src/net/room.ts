@@ -129,7 +129,7 @@ export class MatrixRoom implements Room {
       const timer = setTimeout(() => resolve(false), 60_000);
       api.once("ready", () => { clearTimeout(timer); resolve(true); });
     });
-    void this.ready.then((ok) => ok && this.loadNames());
+    void this.ready.then((ok) => { if (ok) void this.loadNames(); });
   }
 
   marcade(action: string, data: object): Promise<unknown> {

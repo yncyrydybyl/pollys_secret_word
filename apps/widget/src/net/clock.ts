@@ -77,7 +77,7 @@ export function makeClock(q: URLSearchParams, local: boolean): Clock {
     if (p === "off") localStorage.removeItem(ANCHOR_KEY);
     else if (p) localStorage.setItem(ANCHOR_KEY, JSON.stringify(p));
     clock.anchor = parseAnchor(JSON.parse(localStorage.getItem(ANCHOR_KEY) ?? "null"));
-    addEventListener("storage", (e) => {
+    window.addEventListener("storage", (e: StorageEvent) => {
       if (e.key === ANCHOR_KEY) clock.anchor = parseAnchor(JSON.parse(e.newValue ?? "null"));
     });
   } catch {
