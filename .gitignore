@@ -8,3 +8,4 @@ deploy/build-context/
 .DS_Store
 .playwright-mcp/
 .gstack/
+e2e/results/

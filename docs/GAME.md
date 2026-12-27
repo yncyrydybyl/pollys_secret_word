@@ -3,7 +3,7 @@
 Status: design, v0.1. This file is the contract for the build. When the code and this file disagree, fix one of them in the same commit.
 
 - Game id / cabinet namespace: `pollys_secret_word` (unique; taken are `sorting_socks`, `antastic`, `guest`, `player`, `bunkerfunk`)
-- Event namespace: `io.pollys_secret_word.*` (one `EV` map in `apps/widget/src/net/room.ts`)
+- Event namespace: `io.pollys_secret_word.*` (one `EV` map in `apps/widget/src/net/caps.ts`)
 - Widget type: `io.pollys_secret_word`
 - Workspace scope: `@polly/sim`, `@polly/widget`
 - Languages: English and German ("du"). The room's language also picks the word list and the keyboard.
@@ -276,8 +276,8 @@ Crew medals (`crew_mind`, `photo_finish`, `early_bird`, `feather_week`, `old_sal
 Sorting Socks shape (playbook A1), with Antastic's stricter i18n:
 
 - `packages/sim` (pure, no DOM, no `Math.random`, no `Date.now`): `words/`, `rng.ts` (mulberry32, hash32), `day.ts` (`dayKey`, `secretFor`, `localHour`, `buildDay`), `feedback.ts`, `parse.ts`, `crew.ts` (streak, mood, book, tricks), `digest.ts` (build/parse/merge), `ledger.ts`, `medals.ts`, `practice.ts`.
-- `apps/widget` (Vite + PixiJS v8 + matrix-widget-api): `net/room.ts` (MatrixRoom + LocalRoom, capabilities synchronously at module load), `net/power.ts`, `net/marcade.ts`, `state.ts` (Store), `render/` (Polly, ship, slate, book), `art/draw.ts`, `audio.ts`, `i18n/{en,de}.ts` (`de` typed `Record<MessageKey, Msg>`), `ui/` (keyboard, screens, crew card).
-- `e2e/` as its own npm project (Playwright, real Element, plain + E2EE).
+- `apps/widget` (Vite + PixiJS v8 + matrix-widget-api): `net/caps.ts` (the `EV` map and the capability list), `net/room.ts` (MatrixRoom + LocalRoom, requests the capabilities synchronously at module load), `net/clock.ts` (server time estimate), `net/power.ts`, `net/marcade.ts`, `state.ts` (Store), `render/` (`scene.ts`: ship and sky, `polly.ts`: Polly), `art/svg.ts` (DOM icons, marks, crackers, stickers), `audio.ts`, `i18n/{en,de}.ts` (`de` typed `Record<MessageKey, Msg>`), `ui/` (keyboard, screens, crew card).
+- `e2e/` as its own npm project (Playwright, real Element, plain + E2EE): **not in the repo yet** (see §11). Until then `e2e/results/` only holds local test screenshots and is git-ignored.
 - Vite: `base: "./"`, CSP meta `script-src 'self' 'wasm-unsafe-eval'`, no CDN, `import "pixi.js/unsafe-eval"`.
 
 ---

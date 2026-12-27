@@ -73,7 +73,7 @@ org.matrix.msc2762.receive.state_event:io.element.widgets.layout#
 Without a widget id, or with `?mode=local`, the game runs offline: `?mode=local&name=A` and `&name=B` in two tabs share
 one event log (`localStorage` `polly.local.log`, last 1500 events) over BroadcastChannel `pollys-secret-word`.
 `&room=<name>` keeps several local rooms apart. `&clock=2026-12-27T17:59:50Z&speed=60` runs a fake server clock shared by
-all local tabs (`&clock=off` clears it) to test the 18:00 evening rule and midnight. `window.polly = {store, app}` is the test hook.
+all local tabs (`&clock=off` clears it) to test the 18:00 evening rule and midnight. `window.polly = {store, app, scene, clock}` is the test hook.
 Language: `?lang=en|de` → saved choice → `clientLanguage` → browser.
 
 ## Full screen / maximise
