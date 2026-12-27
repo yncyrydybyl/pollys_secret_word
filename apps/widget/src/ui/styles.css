@@ -33,6 +33,8 @@ h1, h2, h3 { font-family: "Baloo 2", system-ui, sans-serif; font-weight: 800; ma
 button { font: inherit; color: inherit; }
 button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #3d7fd1; outline-offset: 2px; }
 svg { display: block; }
+/* the hidden attribute always wins over display rules like .btn's inline-flex */
+[hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .muted { opacity: .75; font-size: 14px; }
 
