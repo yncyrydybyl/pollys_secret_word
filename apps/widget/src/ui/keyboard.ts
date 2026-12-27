@@ -40,7 +40,7 @@ export class Keyboard {
     }).join("")}</div>`).join("");
     for (const b of this.el.querySelectorAll<HTMLButtonElement>("button[data-k]")) {
       if (b.dataset.k === "ENTER") this.feed = b;
-      else if (b.dataset.k !== "DEL") this.keys.set(b.dataset.k!, b);
+      else if (b.dataset.k !== "DEL") { this.keys.set(b.dataset.k!, b); b.disabled = this.done; }
     }
   }
 
@@ -63,15 +63,25 @@ export class Keyboard {
     }
   }
 
-  /** canFeed: five letters typed; dim: no cracker right now (still tappable, so Polly can explain why). */
-  setState(o: { canFeed: boolean; locked: boolean; dim?: boolean }) {
+  /**
+   * canFeed: five letters typed; dim: no cracker right now (still tappable, so Polly can explain why);
+   * done: the day (or practice word) is over, so the letter keys are switched off.
+   */
+  setState(o: { canFeed: boolean; locked: boolean; dim?: boolean; done?: boolean }) {
+    const done = !!o.done;
+    if (done !== this.done) {
+      this.done = done;
+      for (const b of this.keys.values()) b.disabled = done;
+    }
     if (this.feed) {
       this.feed.disabled = !o.canFeed;
       this.feed.classList.toggle("ready", o.canFeed && !o.dim);
       this.feed.classList.toggle("dim", !!o.dim);
     }
     this.el.classList.toggle("locked", o.locked);
+    this.el.classList.toggle("done", done);
   }
+  private done = false;
 
   /** Press feedback for a physical key press. */
   flash(k: string) {

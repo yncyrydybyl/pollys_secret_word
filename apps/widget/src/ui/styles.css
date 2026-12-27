@@ -75,7 +75,7 @@ button.pill { cursor: pointer; }
 .pill small { font-size: 11px; opacity: .7; }
 @media (max-width: 440px) { .pill small { display: none; } .pill { padding: 0 9px 0 5px; } .icon-btn { width: 38px; height: 38px; padding: 5px; } }
 .play { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.stage { position: relative; flex: 1 1 auto; min-height: 110px; overflow: hidden; margin: 0 8px; border: var(--line) solid var(--ink); border-radius: var(--r); box-shadow: var(--sh); background: #ffeedd; }
+.stage { position: relative; flex: 1 1 auto; min-height: clamp(100px, 18vh, 190px); overflow: hidden; margin: 0 8px; border: var(--line) solid var(--ink); border-radius: var(--r); box-shadow: var(--sh); background: #ffeedd; }
 .stage-host { position: absolute; inset: 0; }
 .stage-host canvas { display: block; width: 100%; height: 100%; }
 .board { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; }
@@ -96,7 +96,7 @@ button.pill { cursor: pointer; }
 
 /* ---------- slate */
 .slate {
-  position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 6px; border-radius: var(--r); border: var(--line) solid var(--ink);
+  position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; gap: 4px; padding: 6px 8px 6px; border-radius: var(--r); border: var(--line) solid var(--ink);
   background: radial-gradient(ellipse at 30% 20%, var(--slate-2), var(--slate)); color: var(--chalk); box-shadow: inset 0 0 0 4px #8a6a4a, var(--sh);
 }
 .practice-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 2px 4px; font-size: 14px; color: var(--chalk); border-bottom: 1.5px dashed rgba(246, 241, 228, .4); }
@@ -110,7 +110,13 @@ button.pill { cursor: pointer; }
 .cr.free.gone { opacity: .35; filter: grayscale(1); }
 .cr.chewing { animation: chew 420ms ease-in-out infinite alternate; }
 .jar.evening .cr.free { animation: bowl 1.6s ease-in-out infinite; }
-.lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 158px; overflow-y: auto; scrollbar-width: thin; }
+/* the slate grows with the lines (Polly's stage gives way down to its minimum); only when space runs out do the lines scroll */
+.lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 76px; overflow-y: auto; scrollbar-width: thin; }
+.lines.cut { -webkit-mask-image: linear-gradient(transparent 0, #000 22px); mask-image: linear-gradient(transparent 0, #000 22px); }
+.more-up {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; padding: 1px 10px; border: 1.5px solid var(--chalk); border-radius: 999px;
+  background: var(--slate); color: var(--chalk); font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
+}
 .line, .empty { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 2px; }
 .empty { font-size: 14px; opacity: .85; justify-content: center; text-align: center; padding: 8px 4px; }
 .who {
@@ -141,7 +147,7 @@ button.pill { cursor: pointer; }
 .entry.shake { animation: shake 360ms ease-in-out; }
 
 /* ---------- status */
-.status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 40px; padding: 0 2px; }
+.status { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 40px; padding: 0 2px; }
 .status p { margin: 0; }
 .s-main { font-weight: 800; font-size: 15px; flex: 1 1 100%; }
 .s-sub { font-size: 13px; opacity: .8; flex: 1 1 auto; }
@@ -149,7 +155,7 @@ button.pill { cursor: pointer; }
 .yesterday { font-size: 13px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--paper-shade); }
 
 /* ---------- keyboard */
-.kbd { display: flex; flex-direction: column; gap: 5px; }
+.kbd { flex: none; display: flex; flex-direction: column; gap: 5px; }
 .krow { display: flex; gap: 4px; justify-content: center; }
 .key {
   position: relative; flex: 1 1 0; max-width: 48px; min-width: 0; height: 48px; padding: 0; border: var(--line) solid var(--ink); border-radius: 10px;
@@ -170,6 +176,8 @@ button.pill { cursor: pointer; }
 .key.feed:disabled { opacity: .5; cursor: default; animation: none; }
 .key.feed.dim { filter: grayscale(.7); opacity: .7; }
 .kbd.locked .key:not(.del):not(.feed) { opacity: .55; }
+.kbd.done .key:disabled { opacity: .3; cursor: default; }
+.words-chip { font-size: 13px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #fff; border: 1.5px solid var(--ink); }
 
 /* ---------- overlays */
 .overlay { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 10px; background: rgba(29, 26, 36, .35); }
@@ -265,7 +273,7 @@ textarea { width: 100%; resize: none; line-height: 1.35; }
   .s-main { flex: 1 1 auto; font-size: 14px; }
   .s-sub { display: none; }
   .s-acts .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .s-acts .yesterday { display: none; }
+  .s-acts .yesterday, .s-acts .words-chip { display: none; }
   .key { height: 40px; }
   .pill small { display: none; }
 }

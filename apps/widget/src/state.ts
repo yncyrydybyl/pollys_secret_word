@@ -14,7 +14,7 @@
  */
 import {
   buildDigest, buildLedger, canReceive, checkGuess, configForDay, crackersFor, digestDay, digestEvents, earnedMedals, foldRoom,
-  isAccepted, isEvening, makeConfig, mergeEvents, needsSync, normalizeWord, parseConfig, parseDigest, parseHello, parseLedger,
+  isAccepted, isEvening, makeConfig, mergeEvents, needsSync, startsToday, normalizeWord, parseConfig, parseDigest, parseHello, parseLedger,
   parsePerch, passesLeft, poolLeft, progressFor, responderDelay, todayKey, LEDGER_RECENT,
   type ConfigEntry, type CountedGuess, type DayBoard, type DigestContent, type KnownEvent, type Lang, type Ledger, type MedalId,
   type RejectReason, type RoomEvent as SimEvent, type RoomView,
@@ -453,8 +453,19 @@ export class Store {
     return canSendState(this.power, this.me, EV.config);
   }
 
-  async setConfig(lang: Lang, tz: string): Promise<boolean> {
-    const content = makeConfig(this.config, lang, tz, this.now());
+  /**
+   * The room has never been set up and nobody has fed Polly today: a first setting may start
+   * right away (GAME.md §3.1), so a German family does not play its first day in English.
+   */
+  canSetUpToday(tz = localZone()): boolean {
+    const b = this.board;
+    return this.loaded && this.config.length === 0 && b.counted.length === 0 && this.pending.length === 0 && startsToday(tz, this.now());
+  }
+  /** The room still runs on the built-in default (English, UTC). */
+  unconfigured(): boolean { return this.config.length === 0; }
+
+  async setConfig(lang: Lang, tz: string, today = false): Promise<boolean> {
+    const content = makeConfig(this.config, lang, tz, this.now(), today && this.canSetUpToday(tz));
     try {
       await this.room.sendState(EV.config, "", content);
       return true;
@@ -560,4 +571,9 @@ export class Store {
   /** The last day this device celebrated (solve or miss), so a reload does not cheer twice. */
   cheered(): string { return this.loadJSON<string>(`polly.cheered.${this.scope}`, ""); }
   setCheered(day: string) { this.saveJSON(`polly.cheered.${this.scope}`, day); }
+}
+
+/** This device's time zone (the default for a first room setting). */
+export function localZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
 }

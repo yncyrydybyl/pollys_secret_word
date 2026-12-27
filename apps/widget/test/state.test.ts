@@ -112,6 +112,23 @@ describe("Store: feeding crackers", () => {
     expect(a.store.settled()).toBe(true);
     expect(a.store.myCrackers()).toBe(0);
   });
+
+  it("does not restart the settle wait when only a crewmate's ledger arrives", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const b = await client(hub, "@ben:example.org", "Ben");
+    await a.store.feed(secret());
+    hub.deliver();
+    await flush();
+    expect(b.store.board.state).toBe("solved");
+    vi.advanceTimersByTime(SETTLE_MS - 1000);
+    expect(await a.store.writeLedger()).toBe(false); // not settled yet for Ann either
+    vi.advanceTimersByTime(1000);
+    expect(await a.store.writeLedger()).toBe(true);
+    hub.deliver();
+    await flush();
+    expect(b.store.settled()).toBe(true);
+  });
 });
 
 describe("Store: before the room answers", () => {
@@ -315,6 +332,36 @@ describe("Store: config", () => {
     a.store.tick();
     expect(a.store.today).toBe("2026-12-28");
     expect(a.store.lang()).toBe("de");
+  });
+});
+
+describe("Store: first room setup", () => {
+  it("lets a room that was never set up switch today while nobody has fed Polly", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    expect(a.store.unconfigured()).toBe(true);
+    expect(a.store.canSetUpToday("Europe/Berlin")).toBe(true);
+    expect(await a.store.setConfig("de", "Europe/Berlin", true)).toBe(true);
+    hub.deliver();
+    await flush();
+    expect(a.store.today).toBe(DAY);
+    expect(a.store.lang()).toBe("de");
+    expect(a.store.unconfigured()).toBe(false);
+    expect(a.store.canSetUpToday("Europe/Berlin")).toBe(false);
+  });
+
+  it("keeps the normal 'from tomorrow' rule once a guess counts today", async () => {
+    const hub = new Hub();
+    const a = await client(hub, "@ann:example.org", "Ann");
+    await a.store.feed(misses()[0]!);
+    hub.deliver();
+    await flush();
+    expect(a.store.canSetUpToday("Europe/Berlin")).toBe(false);
+    await a.store.setConfig("de", "Europe/Berlin", true);
+    hub.deliver();
+    await flush();
+    expect(a.store.lang()).toBe("en");
+    expect(a.store.upcomingConfig()?.since).toBe("2026-12-28");
   });
 });
 

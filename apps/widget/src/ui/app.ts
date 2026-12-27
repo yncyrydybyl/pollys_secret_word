@@ -15,7 +15,7 @@ import { duration, getLang, onLang, setLang, t, type MessageKey, type UiLang } f
 import { medalName } from "../net/marcade";
 import { calmChosen, onMotion, reduced, setCalm, squawkStep } from "../motion";
 import type { Scene } from "../render/scene";
-import type { Store, StoreEvent } from "../state";
+import { localZone, type Store, type StoreEvent } from "../state";
 import { Fullscreen } from "./fullscreen";
 import { Keyboard } from "./keyboard";
 
@@ -86,6 +86,7 @@ export class App {
             <div class="slate" role="region" aria-label="${t("slate.label")}">
               <div class="practice-bar" hidden></div>
               <div class="jar" role="list"></div>
+              <button class="more-up" data-act="scrollUp" hidden></button>
               <ol class="lines"></ol>
               <div class="entry" aria-live="polite"></div>
             </div>
@@ -102,6 +103,27 @@ export class App {
       if (b) this.act(b.dataset.act!, b);
     });
     this.scene.attach(qs(this.el, ".stage-host"));
+    qs(this.el, ".lines").addEventListener("scroll", () => this.renderMore(), { passive: true });
+    new ResizeObserver(() => { const ol = qs(this.el, ".lines"); if (ol.children.length > 3) ol.scrollTop = ol.scrollHeight; this.renderMore(); }).observe(qs(this.el, ".lines"));
+  }
+
+  /** On a small screen the slate scrolls: a chip on top says how many earlier lines are hidden. */
+  private renderMore() {
+    const ol = qs(this.el, ".lines");
+    const chip = qs<HTMLButtonElement>(this.el, ".more-up");
+    if (!ol || !chip) return;
+    let n = 0;
+    for (const li of ol.children) {
+      const el = li as HTMLElement;
+      if (el.offsetTop - ol.offsetTop + 6 < ol.scrollTop) n++; // more than a sliver of the line is out of sight
+    }
+    chip.hidden = n === 0;
+    ol.classList.toggle("cut", n > 0);
+    if (n) {
+      const txt = t("slate.more", { n });
+      if (chip.textContent !== `▲ ${txt}`) chip.textContent = `▲ ${txt}`;
+      chip.style.top = `${ol.offsetTop}px`;
+    }
   }
 
   /** The element the Pixi canvas lives in. */
@@ -141,7 +163,10 @@ export class App {
     this.greeted = true;
     const v = this.store.view;
     const p = this.scene.polly;
-    if (v.crew.mood === "sulking") {
+    const today = v.todayBoard;
+    if (today.state === "solved") this.say(t("polly.greetSolved", { word: today.secret }), 5000);
+    else if (today.state === "missed") this.say(t("polly.greetMissed", { word: today.secret }), 5000);
+    else if (v.crew.mood === "sulking") {
       const last = [...v.crew.timeline].reverse().find((s) => s.status === "missed");
       this.say(t("polly.sulk", { word: last?.word ?? "?" }), 6000);
     } else if (v.crew.mood === "sleepy") this.say(t("polly.sleepy"));
@@ -161,11 +186,25 @@ export class App {
     const today = v.todayBoard;
     this.scene.setMood(v.crew.mood, v.crew.mood === "sleepy");
     void today;
+    if (this.input && this.dayOver()) this.input = "";
     this.renderTop();
     this.renderSlate();
     this.renderStatus();
     this.renderKeyboard();
     if (this.overlay === "book" || this.overlay === "log" || this.overlay === "card" || this.overlay === "pass") this.renderOverlay(undefined, true);
+    // the settings sheet has form fields: rebuild it only when the room's setting really changed (e.g. the echo of a save)
+    if (this.overlay === "settings" && this.settingsSig !== this.configSig()) this.renderOverlay();
+  }
+
+  private settingsSig = "";
+  private configSig() {
+    const s = this.store;
+    return JSON.stringify([s.currentConfig(), s.upcomingConfig(), s.canConfigure(), s.canSetUpToday()]);
+  }
+
+  /** Today's day is over (solved or missed): no more letters, only the practice perch. */
+  private dayOver() {
+    return this.mode === "practice" ? !!this.practice && this.practice.state !== "open" : this.store.loaded && this.store.board.state !== "open";
   }
 
   private renderTop() {
@@ -265,6 +304,7 @@ export class App {
     } else empty?.remove();
     const last = ol.lastElementChild as HTMLElement | null;
     if (last && rows.length > 3) ol.scrollTop = ol.scrollHeight;
+    this.renderMore();
 
     // your word
     const entry = qs(this.el, ".entry");
@@ -327,7 +367,32 @@ export class App {
     setHtml(acts, (canPass ? `<button class="btn tiny" data-act="pass">${ICON.gift}<span>${t("btn.pass")}</span></button>` : "") +
       (b.state !== "open" ? `<button class="btn tiny" data-act="card">${ICON.card}<span>${t("btn.card")}</span></button>` : "") +
       `<button class="btn tiny" data-act="practice">${pollyHeadSvg("bt-head")}<span>${t("btn.practice")}</span></button>` +
-      (prevMissed?.status === "missed" && prevMissed.day === dayBefore(b.day) ? `<span class="yesterday">${esc(t("status.yesterday", { word: prevMissed.word }))}</span>` : ""));
+      (prevMissed?.status === "missed" && prevMissed.day === dayBefore(b.day) ? `<span class="yesterday">${esc(t("status.yesterday", { word: prevMissed.word }))}</span>` : "") +
+      this.wordsHint());
+  }
+
+  /**
+   * The word language is the room's, not the game language: say so on the main screen when they
+   * differ, and let a moderator switch a room that was never set up right away (GAME.md §3.1).
+   */
+  private wordsHint(): string {
+    const s = this.store;
+    if (!s.loaded) return "";
+    const ui = getLang();
+    const room = s.lang();
+    if (ui === room) return "";
+    const words = t(room === "de" ? "words.de" : "words.en");
+    if (s.canSetUpToday() && s.canConfigure() !== false) {
+      return `<button class="btn tiny sun" data-act="setupToday">${esc(t("setup.use", { words: t(ui === "de" ? "words.de" : "words.en") }))}</button><span class="words-chip" title="${esc(t("setup.ask", { words }))}">${esc(t("status.words", { words }))}</span>`;
+    }
+    const tip = s.unconfigured() && s.canConfigure() === false ? t("setup.ask", { words }) : t("status.words", { words });
+    return `<span class="words-chip">${esc(tip)}</span>`;
+  }
+
+  private async setupToday() {
+    const lang = getLang() as "en" | "de";
+    const ok = await this.store.setConfig(lang, localZone(), true);
+    this.toast(ok ? t("setup.done", { words: t(lang === "de" ? "words.de" : "words.en") }) : t("set.failed"));
   }
 
   private renderKeyboard() {
@@ -335,14 +400,15 @@ export class App {
     if (this.mode === "practice" && this.practice) {
       this.kbd.setLang(this.practice.lang);
       this.kbd.setTints(keyTints(this.practice.lines));
-      this.kbd.setState({ canFeed: [...this.input].length === 5 && this.practice.state === "open", locked: this.practice.state !== "open" });
+      this.kbd.setState({ canFeed: [...this.input].length === 5 && this.practice.state === "open", locked: this.practice.state !== "open", done: this.practice.state !== "open" });
       return;
     }
     const b = s.board;
     this.kbd.setLang(b.lang);
     this.kbd.setTints(keyTints(b.counted));
     const crackers = s.myCrackers();
-    this.kbd.setState({ canFeed: [...this.input].length === 5, locked: crackers <= 0 || b.state !== "open", dim: crackers <= 0 });
+    const done = this.dayOver();
+    this.kbd.setState({ canFeed: [...this.input].length === 5 && !done, locked: crackers <= 0 || b.state !== "open", dim: crackers <= 0, done });
   }
 
   // ---------------------------------------------------------------- input
@@ -366,6 +432,9 @@ export class App {
       if (this.input) { this.input = [...this.input].slice(0, -1).join(""); play("del"); }
     } else if (k === "ENTER") {
       void this.submit();
+      return;
+    } else if (this.dayOver()) {
+      this.nope(this.mode === "practice" ? t("polly.practiceOver") : t("polly.dayOver"));
       return;
     } else if ([...this.input].length < 5) {
       if (!this.input && this.mode === "room") this.store.perch();
@@ -566,6 +635,8 @@ export class App {
       case "sound": setMuted(!isMuted()); this.renderOverlay(); break;
       case "calm": setCalm(!calmChosen()); this.renderOverlay(); break;
       case "saveRoom": void this.saveRoom(); break;
+      case "setupToday": void this.setupToday(); break;
+      case "scrollUp": qs(this.el, ".lines").scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" }); break;
       case "fsYes": this.close(); void this.fs.toggleLayout().then((r) => { if (!r.ok) this.toast(r.reason === "forbidden" ? t("fs.forbidden") : t("fs.failed")); }); break;
       case "openTab": window.open(location.href, "_blank", "noopener"); break;
     }
@@ -608,9 +679,10 @@ export class App {
   private async saveRoom() {
     const lang = (qs<HTMLSelectElement>(this.el, "#roomLang")?.value ?? "en") as "en" | "de";
     const tz = qs<HTMLSelectElement>(this.el, "#roomTz")?.value ?? "UTC";
-    const ok = await this.store.setConfig(lang, tz);
-    this.toast(ok ? t("set.saved") : t("set.failed"));
-    this.renderOverlay();
+    const today = this.store.canSetUpToday(tz);
+    const ok = await this.store.setConfig(lang, tz, today);
+    this.toast(ok ? t(today ? "set.savedToday" : "set.saved") : t("set.failed"));
+    // the sheet keeps the chosen values; it rebuilds from the room's echo (render() -> configSig)
   }
 
   // ---------------------------------------------------------------- overlays
@@ -692,12 +764,15 @@ export class App {
         const up = s.upcomingConfig();
         const can = s.canConfigure();
         const langName = (l: string) => t(l === "de" ? "lang.de" : "lang.en");
-        const tzs = timeZones(up?.tz ?? cur.tz);
+        this.settingsSig = this.configSig();
+        const selTz = up?.tz ?? cur.tz;
+        const tzs = timeZones(selTz);
+        const tzOpt = (z: { id: string; label: string }) => `<option value="${esc(z.id)}" ${selTz === z.id ? "selected" : ""}>${esc(z.label)}</option>`;
         const room = can === false
           ? `<p class="muted">${t("set.noPower")}</p>`
           : `<label>${t("set.roomLang")}<select id="roomLang">${["en", "de"].map((l) => `<option value="${l}" ${(up?.lang ?? cur.lang) === l ? "selected" : ""}>${langName(l)}</option>`).join("")}</select></label>
-             <label>${t("set.tz")}<select id="roomTz">${tzs.map((z) => `<option ${(up?.tz ?? cur.tz) === z ? "selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
-             <p class="muted">${t("set.from")}</p><button class="btn leaf" data-act="saveRoom">${t("set.save")}</button>`;
+             <label>${t("set.tz")}<select id="roomTz">${tzs.common.map(tzOpt).join("")}<optgroup label="${esc(t("set.tzOther"))}">${tzs.all.map(tzOpt).join("")}</optgroup></select></label>
+             <p class="muted">${t(s.canSetUpToday() ? "set.fromToday" : "set.from")}</p><button class="btn leaf" data-act="saveRoom">${t("set.save")}</button>`;
         return `<div class="row"><span>${t("set.uiLang")}</span><div class="seg">${(["en", "de"] as const).map((l) => `<button class="btn tiny ${getLang() === l ? "sun" : ""}" data-act="uiLang" data-lang="${l}" aria-pressed="${getLang() === l}">${langName(l)}</button>`).join("")}</div></div>
           <div class="row"><span>${t("set.sound")}</span><button class="btn tiny ${isMuted() ? "" : "sun"}" data-act="sound" aria-pressed="${!isMuted()}">${t(isMuted() ? "set.off" : "set.on")}</button></div>
           <div class="row"><span>${t("set.motion")}</span><button class="btn tiny ${reduced() ? "sun" : ""}" data-act="calm" aria-pressed="${reduced()}">${t(reduced() ? "set.on" : "set.off")}</button></div>
@@ -788,12 +863,37 @@ function fmtDay(day: string): string {
   } catch { return day; }
 }
 
-/** IANA zones for the settings (the current one first if the browser does not list it). */
-function timeZones(current: string): string[] {
+/** Zones most families need, with a city label; everything else sits in a group further down. */
+const COMMON_ZONES: [string, string, string][] = [
+  ["Europe/Berlin", "Berlin", "Berlin"], ["Europe/Vienna", "Vienna", "Wien"], ["Europe/Zurich", "Zurich", "Zürich"],
+  ["Europe/London", "London", "London"], ["Europe/Dublin", "Dublin", "Dublin"], ["Europe/Lisbon", "Lisbon", "Lissabon"],
+  ["Europe/Paris", "Paris", "Paris"], ["Europe/Amsterdam", "Amsterdam", "Amsterdam"], ["Europe/Madrid", "Madrid", "Madrid"],
+  ["Europe/Rome", "Rome", "Rom"], ["Europe/Warsaw", "Warsaw", "Warschau"], ["Europe/Stockholm", "Stockholm", "Stockholm"],
+  ["Europe/Athens", "Athens", "Athen"], ["Europe/Istanbul", "Istanbul", "Istanbul"], ["Europe/Moscow", "Moscow", "Moskau"],
+  ["America/New_York", "New York", "New York"], ["America/Chicago", "Chicago", "Chicago"], ["America/Denver", "Denver", "Denver"],
+  ["America/Los_Angeles", "Los Angeles", "Los Angeles"], ["America/Toronto", "Toronto", "Toronto"], ["America/Sao_Paulo", "São Paulo", "São Paulo"],
+  ["Asia/Dubai", "Dubai", "Dubai"], ["Asia/Kolkata", "India", "Indien"], ["Asia/Bangkok", "Bangkok", "Bangkok"],
+  ["Asia/Shanghai", "China", "China"], ["Asia/Tokyo", "Tokyo", "Tokio"], ["Australia/Sydney", "Sydney", "Sydney"],
+  ["Pacific/Auckland", "Auckland", "Auckland"], ["UTC", "UTC (world time)", "UTC (Weltzeit)"],
+];
+
+/** Time zones for the settings: the chosen one and this device's first, then common cities, then all IANA names. */
+function timeZones(current: string): { common: { id: string; label: string }[]; all: { id: string; label: string }[] } {
   let list: string[] = [];
   try { list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? []; } catch { list = []; }
-  if (!list.length) list = ["UTC", "Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Australia/Sydney"];
+  const de = getLang() === "de";
+  const named = new Map(COMMON_ZONES.map(([id, en, dn]) => [id, de ? dn : en]));
+  const label = (id: string) => {
+    const city = named.get(id) ?? id.split("/").pop()!.replace(/_/g, " ");
+    let time = "";
+    try { time = new Intl.DateTimeFormat(de ? "de-DE" : "en-GB", { timeZone: id, hour: "2-digit", minute: "2-digit" }).format(new Date()); } catch { /* unknown zone */ }
+    return time ? `${city} · ${time}` : city;
+  };
   const mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const out = [...new Set([current, mine, "UTC", ...list])].filter((z) => z && z.length <= 40);
-  return out;
+  const first = [...new Set([current, mine, ...COMMON_ZONES.map((z) => z[0])])].filter((z) => z && z.length <= 40);
+  const seen = new Set(first);
+  return {
+    common: first.map((id) => ({ id, label: label(id) })),
+    all: list.filter((z) => !seen.has(z) && z.length <= 40).map((id) => ({ id, label: id.replace(/_/g, " ") })),
+  };
 }
