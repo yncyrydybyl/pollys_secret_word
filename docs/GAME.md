@@ -60,7 +60,7 @@ You open it on your phone, look at the slate, maybe feed a cracker, and go back 
 - The room has a **language** (`en` or `de`) and a **time zone** (IANA name, e.g. `Europe/Berlin`) from the `config` state event (§6). Without a valid config: `en`, `UTC`.
 - The **day key** of an event is the calendar date `YYYY-MM-DD` of its `origin_server_ts` in the room time zone (`Intl.DateTimeFormat` with `timeZone`, wrapped in `dayKey(ts, tz)` in the sim; Intl is deterministic for a given input and is not wall-clock access). No client clock is ever used for rules; the UI clock only drives timers and the "pending" look.
 - A config change takes effect at the **next** day key after the config event's `origin_server_ts` (`since` is stored in the event and checked). Changing the language or time zone never moves or re-words the current day.
-- The **secret word** of a day is `answers[lang][ pick(hash32(roomId + "|" + lang + "|" + day)) ]` with mulberry32, plus a no-repeat rule: a word that was an answer in this room in the last 365 day keys is skipped (deterministic re-draw). Every room has different words.
+- The **secret word** of a day is `answers[lang][ pick(hash32(roomId + "|" + lang + "|" + day)) ]` with mulberry32, plus a no-repeat rule: a word that was an answer in this room in the last 365 day keys is skipped (deterministic re-draw from the same stream). To make "the days before" well defined, each (room, language) walks one chain of days from `EPOCH = 2026-01-01` (`packages/sim/src/secret.ts`); days before the epoch use the plain draw. Every room has different words.
 
 ### 3.2 Crackers (guesses)
 
@@ -68,7 +68,7 @@ You open it on your phone, look at the slate, maybe feed a cracker, and go back 
 - Each day has **8 crackers** for the whole room.
 - **Cap:** before 18:00 local time (by the event's `origin_server_ts`), a member may have at most `2 + received passes - given passes` counted guesses that day.
 - **Evening rule:** from 18:00 local, the cap is lifted. Polly tips the leftover crackers into a bowl and anyone may use them, so solo players and small crews can always finish.
-- **Pass:** before 18:00 a member may pass one unused cracker to another member who is in the room (`pass` event). A member can give at most 2 and receive at most 2 per day. A pass that would make the giver's cap negative does not count. Passes do nothing after 18:00 (everybody can guess anyway).
+- **Pass:** before 18:00 a member may pass one unused cracker to another member who is in the room (`pass` event). Membership is checked by the UI when sending only; the engine accepts any well-formed other mxid, because membership knowledge differs between clients and the board must not. A member can give at most 2 and receive at most 2 per day. A pass that would make the giver's cap negative does not count. Passes do nothing after 18:00 (everybody can guess anyway).
 - A guess stops counting when the day is solved or 8 guesses already count.
 - A guess that loses a race (e.g. two people feed the 8th cracker within seconds) is shown as "Polly dozed off - your cracker is back" and changes nothing.
 
@@ -92,7 +92,7 @@ Computed locally from `(secret, guess)`; it never travels over the network.
 ### 3.5 Streak, mood and book (all derived, never stored as truth)
 
 - **Streak** = number of solved days in the chain of most recent days, skipping napped days, stopped by the first missed day. Today counts only once solved; an unsolved today does not break the streak yet.
-- **Polly's mood**: happy (streak > 0 or solved today), sulking (the last finished non-napped day was missed and nothing has been solved since), sleepy (only napped days in the last 3).
+- **Polly's mood**, checked in this order: happy if solved today; sulking (the last finished non-napped day was missed and nothing has been solved since); sleepy (the last 3 finished days were all napped, even with a frozen streak); happy (streak > 0); otherwise idle (fresh room).
 - **Vocabulary Book**: every solved day adds a sticker page (word, date, who cracked it, how many crackers). Page decoration (frame, doodles, colour) comes from `hash(roomId + day)`.
 - **Tricks**: Polly learns trick _k_ when the book reaches `5k` words (§5).
 - **Pennants**: the ship's rigging shows one pennant per streak day up to 14, then a big flag per full week.
@@ -142,7 +142,7 @@ There are no levels. Progress is the crew's collection:
 | 40 | Bow tie and a bow on every solve / Fliege und Verbeugung |
 | 50 | Golden perch / Goldene Stange |
 
-- Pennants for the streak (§3.5). Sky colour of the ship changes with the crew's best streak (dawn, day, sunset, aurora at 30+).
+- Pennants for the streak (§3.5). Sky colour of the ship changes with the crew's best streak: dawn (0-6), day (7-13), sunset (14-29), aurora (30+).
 - Personal stats (local and in the ledger): crackers fed, solves, crisp letters, passes given.
 - `io.marcade.progress {stars, level}`: `level` = book size (capped 9999), `stars` = stars of the last solved day: 3 for a solve in at most 4 crackers, 2 for 5-6, 1 for 7-8, 0 otherwise (always 0..3, see playbook C0).
 
@@ -156,7 +156,7 @@ No game server. A pure engine in `packages/sim` turns room events into the day b
 
 | type | kind | content | notes |
 |---|---|---|---|
-| `io.pollys_secret_word.config` | state, `state_key` `""` | `{v:1, lang:"en"\|"de", tz:string(≤40, IANA), since:"YYYY-MM-DD"}` | `since` must be > the day key of the event's ts, otherwise it is read as the next day. Listed under `send.state_event` so the cabinet sets it to power level 0. Element Web: without power, defaults are used and the UI says who can change it. |
+| `io.pollys_secret_word.config` | state, `state_key` `""` | `{v:1, lang:"en"\|"de", tz:string(≤40, IANA), since:"YYYY-MM-DD", prev?:[[since, lang, tz]] (≤8)}` | `since` must be > the day key of the event's ts (in the new zone, in UTC and in every zone in `prev`), otherwise it is read as the next such day. Only the latest state event is readable, so `prev` carries the earlier settings for past days (written by `makeConfig`). Listed under `send.state_event` so the cabinet sets it to power level 0. Element Web: without power, defaults are used and the UI says who can change it. |
 | `io.pollys_secret_word.ledger` | state, `state_key` = own mxid (timeline fallback when state is blocked) | `{v:1, ts, name?:string(≤24), days:[[day, solved:0\|1, n:0..8]] (≤400), recent: DigestDay[] (≤14)}` | Each player writes only their own ledger. It is a cache that survives partial history: merged add-only, a day can go from unknown → napped → missed/solved and from missed → solved (only via `recent` guesses that check out), never back. |
 | `io.pollys_secret_word.guess` | timeline | `{v:1, day:"YYYY-MM-DD", word:string(5 letters)}` | The cracker. |
 | `io.pollys_secret_word.pass` | timeline | `{v:1, day, to:mxid}` | Gives one cracker. |
@@ -164,18 +164,18 @@ No game server. A pure engine in `packages/sim` turns room events into the day b
 | `io.pollys_secret_word.hello` | timeline | `{v:1}` | "I am missing history." |
 | `io.pollys_secret_word.digest` | timeline | `{v:1, re?:event_id, days: DigestDay[] (≤30)}` | Catch-up answer. |
 
-`DigestDay = {day, guesses: [[sender, word, ts, event_id]] (≤8 counted + ≤4 rejected), passes: [[sender, to, ts, event_id]] (≤8)}`.
+`DigestDay = {day, guesses: [[sender, word, ts, event_id]] (≤8 counted + ≤4 rejected), passes: [[sender, to, ts, event_id]] (≤16)}`. Passes are capped at 16, not 8: with up to 12 members more than 8 passes can count, and a dropped pass would change other clients' caps.
 
 ### 6.2 Counting rules (the heart of `packages/sim/src/day.ts`)
 
 For a day `d`, the engine takes all known `guess` and `pass` events with `content.day == d` **and** `dayKey(origin_server_ts, tz) == d` (events sent near midnight that land on the next day are rejected as "too late, Polly is asleep"), sorts them by `(origin_server_ts, event_id)` and walks them once:
 
-1. Drop unparsable content (`parseGuess`, `parsePass`: version, types, lengths, charset, word in the accepted list, `to` a member mxid other than the sender).
+1. Drop unparsable content (`parseGuess`, `parsePass`: version, types, lengths, charset, word in the accepted list, `to` a well-formed mxid other than the sender).
 2. Stop counting guesses after a solve or after 8 counted guesses.
 3. Before 18:00 local: a guess counts only if the sender's counted guesses < `2 + passesIn - passesOut`. After 18:00: no cap.
 4. A pass counts only before 18:00, if the giver still has an unused cracker afterwards ≥ 0, and within the 2-given / 2-received limit.
 
-Output: `DayBoard {day, secret, counted: Guess[], rejected: {guess, reason}[], solvedBy?, state: open|solved|missed|napped}`. Reasons: `dozed` (pool full or after solve), `cap`, `late`, `invalid`.
+Output: `DayBoard {day, lang, tz, secret, counted: CountedGuess[], passes, rejected: {ev, reason}[], solvedBy?, solvedAt?, state: open|solved|missed|napped, members}`. Reasons: `dozed` (pool full or after solve), `cap`, `late` (server ts after the day), `invalid` (bad content or a ts before the day), and for passes also `limit` (2 given / 2 received) and `evening`. Events are deduplicated by event id. A day ends (missed/napped) once `dayKey(now)` is past it, where `now` is the client's server-time estimate.
 
 ### 6.3 Latency and races (playbook A12: 3.5-4 s in E2EE)
 
@@ -255,7 +255,7 @@ Crew medals (`crew_mind`, `photo_finish`, `early_bird`, `feather_week`, `old_sal
 
 ## 9. Word lists
 
-- `packages/sim/src/words/{en,de}.answers.ts`: about 1,200-1,500 common, family-safe 5-letter answers each. `{en,de}.accepted.ts`: about 10k EN / 8k DE accepted guesses (answers ⊂ accepted), stored compressed (sorted, prefix-delta + base64), < 150 KB gzip for both.
+- `packages/sim/src/words/{en,de}.answers.ts`: common, family-safe 5-letter answers (v0.1: 1,364 EN, 928 DE; target 1,200+ each). `{en,de}.accepted.ts`: accepted guesses (answers ⊂ accepted; v0.1: about 5.6k EN, 1.9k DE; the German list is the main thing to grow, see `docs/WORDS.md`), stored compressed (sorted, prefix-delta + base64), < 150 KB gzip for both. Generated by `npm run words` from `words-src/`; a test fails when the generated files drift from the sources.
 - Sources: lists built in-session from word-frequency knowledge and checked by hand, or from sources whose licence allows redistribution in a bundle (recorded in `docs/WORDS.md` with licence and date). **No list is copied from any other word game.** Blocklist for slurs, body/violence words unsuitable for 10+, brand names and proper nouns.
 - German: uppercase A-Z plus Ä Ö Ü, no ß, no proper nouns, inflected forms allowed in accepted but answers are base forms (nouns, adjectives, verbs in infinitive where 5 letters).
 - The answer list is shuffled once with a fixed hash and lightly obfuscated (xor stream) so the word is not readable at a glance. It is a co-op game; anyone who digs in devtools only spoils their own crew. This is stated in the README.

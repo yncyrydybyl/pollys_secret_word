@@ -1,0 +1,28 @@
+# Polly's Secret Word (Pollys Geheimwort)
+
+A cosy, days-long word game for a Matrix room, made for the Marcade cabinet. The ship's parrot
+Polly keeps one secret 5-letter word a day; the whole crew shares 8 crackers to guess it, and Polly
+squawks every guess back (crisp, wobbly or swallowed). Design: [`docs/GAME.md`](docs/GAME.md).
+
+## Layout
+
+- `packages/sim` (`@polly/sim`): the pure, deterministic engine. No DOM, no `Math.random`, no
+  `Date.now`. Room events in, day boards, streak, book, medals out.
+- `apps/widget` (`@polly/widget`): the Matrix widget (Vite + PixiJS + matrix-widget-api).
+- `words-src/` + `tools/`: word list sources and the generator (`npm run words`), see
+  [`docs/WORDS.md`](docs/WORDS.md).
+
+## Commands
+
+```sh
+npm install
+npm test            # vitest: sim + word-list pins
+npm run typecheck
+npm run build -w @polly/widget
+npm run words       # regenerate packages/sim/src/words/*.ts after editing words-src/
+```
+
+## Fair play note
+
+The answer list ships inside the widget (lightly obfuscated, shuffled). It is a co-op game:
+anyone who digs it out of devtools only spoils the fun for their own crew.
