@@ -114,6 +114,19 @@ describe("Store: feeding crackers", () => {
   });
 });
 
+describe("Store: before the room answers", () => {
+  it("blocks feeding until loaded and marks a client that never connected", async () => {
+    const hub = new Hub();
+    const room = new FakeRoom(hub, "@ann:example.org", "Ann");
+    room.ready = Promise.resolve(false);
+    const store = new Store(room, new Clock(), { kv: kv() });
+    expect(await store.feed(misses()[0]!)).toEqual({ ok: false, reason: "busy" });
+    await store.load();
+    expect(store.connected).toBe(false);
+    expect(room.sent).toHaveLength(0); // no hello, no reads, nothing sent
+  });
+});
+
 describe("Store: passes and perch", () => {
   it("passes a cracker to a crewmate who is a room member", async () => {
     const hub = new Hub();

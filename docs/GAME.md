@@ -108,7 +108,7 @@ Computed locally from `(secret, guess)`; it never travels over the network.
 
 1. Open the widget. Polly sits on her perch above the ship's slate. The slate shows today's 8 crackers (eaten ones carry the eater's initial and colour), the squawk lines so far, the "new word in X h" timer and the keyboard tinted by what the crew knows.
 2. If you have a cracker, type a 5-letter word on the big in-game keys (the system keyboard is never opened). The word must be in the list.
-3. Tap **Feed**. Optionally the widget first sends a `perch` claim, so others see "Mia is at the perch". The cracker shows "Polly is chewing ..." until the event comes back from the room (about 1 s plain, about 4 s E2EE).
+3. Tap **Feed**. When 3 or fewer crackers are left in the jar, the widget sends a `perch` claim as you start typing, so others see "Mia is at the perch". The cracker shows "Polly is chewing ..." until the event comes back from the room (about 1 s plain, about 4 s E2EE).
 4. Polly squawks the word back letter by letter (crisp / wobbly / swallowed), with hops and feather puffs. The line stays on the slate.
 5. Go back to the chat and discuss. Someone feeds the next cracker, maybe hours later. Someone with a better idea gets a passed cracker.
 6. Solved: Polly shouts the word, dances, confetti feathers, the sticker flies into the book, the streak and pennants go up, medals pop. Anyone can open the **Crew card** and copy it to paste into the chat.
@@ -160,7 +160,7 @@ No game server. A pure engine in `packages/sim` turns room events into the day b
 | `io.pollys_secret_word.ledger` | state, `state_key` = own mxid (timeline fallback when state is blocked) | `{v:1, ts, name?:string(≤24), days:[[day, solved:0\|1, n:0..8]] (≤400), recent: DigestDay[] (≤14)}` | Each player writes only their own ledger. It is a cache that survives partial history: merged add-only, a day can go from unknown → napped → missed/solved and from missed → solved (only via `recent` guesses that check out), never back. |
 | `io.pollys_secret_word.guess` | timeline | `{v:1, day:"YYYY-MM-DD", word:string(5 letters)}` | The cracker. |
 | `io.pollys_secret_word.pass` | timeline | `{v:1, day, to:mxid}` | Gives one cracker. |
-| `io.pollys_secret_word.perch` | timeline | `{v:1, day}` | Soft "I am typing a guess" claim, shown for 20 s after it arrives. Never blocks anybody. Sent at most once per 30 s. |
+| `io.pollys_secret_word.perch` | timeline | `{v:1, day}` | Soft "I am typing a guess" claim, shown for 20 s after it arrives. Never blocks anybody. Sent on the first typed letter, only when the jar has 3 or fewer crackers left and the sender has one, at most once per 30 s. |
 | `io.pollys_secret_word.hello` | timeline | `{v:1}` | "I am missing history." |
 | `io.pollys_secret_word.digest` | timeline | `{v:1, re?:event_id, days: DigestDay[] (≤30)}` | Catch-up answer. |
 
@@ -205,7 +205,15 @@ Manifest `notifications`: `{type:"io.pollys_secret_word.guess", when:"sender != 
 
 ### 6.6 Local testing
 
-`?mode=local&name=A` / `&name=B` over BroadcastChannel `pollys-secret-word` and a localStorage log (`polly.local.log`, last 1500 events). `&clock=2026-12-27T17:59:50Z&speed=60` gives a fake server clock for the 18:00 and midnight edges. `window.polly = {store, app}` is the test hook.
+`?mode=local&name=A` / `&name=B` over BroadcastChannel `pollys-secret-word` and a localStorage log (`polly.local.log`, last 1500 events). `&room=<name>` keeps local rooms apart. `&clock=2026-12-27T17:59:50Z&speed=60` gives a fake server clock for the 18:00 and midnight edges; the anchor is shared by all local tabs through localStorage (`&clock=off` clears it). `window.polly = {store, app, scene, clock}` is the test hook.
+
+### 6.7 Widget notes (as built)
+
+- Server time: Matrix mode adds a skew learned from arriving events to the local clock (`net/clock.ts`: an event arrives only after the server stamped it, so the largest recent `ts - arrival` is the estimate).
+- Digests are built from the known days and halved until the JSON is under 40,000 bytes (one Matrix event must stay under 64 KiB).
+- The own ledger is written when its days change, at most every 30 s and only after the day has settled; as state when the power levels allow it, otherwise on the timeline.
+- The game shows after at most 8 s even when the chat app never finishes the widget handshake (playbook B2.6); feeding stays blocked and the status line says so.
+- The Feed key stays tappable without crackers, so Polly can say why ("I open the bowl at 18:00").
 
 ---
 

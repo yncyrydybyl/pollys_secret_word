@@ -94,6 +94,8 @@ export class Store {
   pending: Pending[] = [];
   view: RoomView;
   loaded = false;
+  /** False when the chat app never answered the widget handshake (nothing reaches the room). */
+  connected = true;
   readonly reporter: MarcadeReporter;
 
   private subs = new Set<(e: StoreEvent) => void>();
@@ -177,9 +179,11 @@ export class Store {
       for (const list of all) for (const e of list) this.ingest(e, true);
     }
     this.loaded = true;
+    this.connected = ok;
     this.readyAt = this.real();
     this.recompute(true);
     this.emit({ k: "load" });
+    this.emit({ k: "view" });
     this.checkMedals(true);
     if (ok && this.syncNeeded()) this.hello();
     this.ledgerSoon(5000);
@@ -386,6 +390,7 @@ export class Store {
 
   /** Feed Polly a cracker: optimistic pending entry until the room echoes it. */
   async feed(raw: string): Promise<FeedResult> {
+    if (!this.loaded) return { ok: false, reason: "busy" };
     const c = this.checkWord(raw);
     if (!c.ok) return c;
     const b = this.board;

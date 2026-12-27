@@ -300,7 +300,8 @@ export class App {
     const now = s.now();
     const newWord = t("status.newWord", { t: duration(nextMidnight(now, b.tz) - now) });
     let m = "", sb = "";
-    if (!this.connected) { m = t("app.noRoom"); }
+    if (!s.loaded) { m = t("app.waitRoom"); }
+    else if (!this.connected || !s.connected) { m = t("app.noRoom"); }
     else if (b.state === "solved") {
       const g = b.counted[b.counted.length - 1]!;
       m = !s.settled() ? t("status.checking") : g.sender === s.me ? t("status.solvedYou", { n: b.counted.length }) : t("status.solved", { name: s.name(g.sender), n: b.counted.length });
@@ -388,6 +389,7 @@ export class App {
         : r.reason === "repeat" ? t("polly.repeat")
         : r.reason === "closed" ? t("polly.closed")
         : r.reason === "no-crackers" ? (this.store.evening() || b.state !== "open" ? t("polly.closed") : t("polly.noCrackersBowl"))
+        : r.reason === "busy" ? t("app.waitRoom")
         : t("polly.short");
       this.nope(msg);
       return;

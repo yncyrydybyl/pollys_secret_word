@@ -38,7 +38,11 @@ async function boot() {
   const waitRoom = setTimeout(() => splashText(t("app.waitRoom")), 4000);
   await Promise.race([document.fonts.load("800 32px 'Baloo 2'"), new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined);
   const store = new Store(room, clock, { lang: getLang });
-  await store.load();
+  // show the game after at most 8 s even if the chat app never finishes the handshake (playbook B2.6);
+  // until then feeding is blocked and the status line says what is going on
+  const loading = store.load();
+  loading.catch((e) => console.error("[polly] load failed", e));
+  await Promise.race([loading, new Promise((r) => setTimeout(r, 8000))]);
   clearTimeout(waitRoom);
   const scene = new Scene();
   const app = new App(store, scene);
