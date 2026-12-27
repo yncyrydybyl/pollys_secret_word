@@ -134,7 +134,7 @@ export class Scene {
       c.g.alpha = this.skyKind === "aurora" ? 0.25 : 1;
     });
     // Polly: about 60 % of the stage height, on the perch
-    const s = this.tiny ? Math.min(h / 118, w / 92) : Math.min((h * 0.6) / 115, (w * 0.5) / 90);
+    const s = this.tiny ? Math.min(h / 118, w / 92) : Math.min((h * 0.58) / 115, (w * 0.34) / 90, 2.6);
     this.polly.setSize(s);
     this.polly.position.set(this.perchX(), this.perchY());
     this.headAt = { x: this.perchX() + 8 * s, y: this.perchY() - 100 * s };

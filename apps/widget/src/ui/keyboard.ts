@@ -63,10 +63,12 @@ export class Keyboard {
     }
   }
 
-  setState(o: { canFeed: boolean; locked: boolean }) {
+  /** canFeed: five letters typed; dim: no cracker right now (still tappable, so Polly can explain why). */
+  setState(o: { canFeed: boolean; locked: boolean; dim?: boolean }) {
     if (this.feed) {
       this.feed.disabled = !o.canFeed;
-      this.feed.classList.toggle("ready", o.canFeed);
+      this.feed.classList.toggle("ready", o.canFeed && !o.dim);
+      this.feed.classList.toggle("dim", !!o.dim);
     }
     this.el.classList.toggle("locked", o.locked);
   }

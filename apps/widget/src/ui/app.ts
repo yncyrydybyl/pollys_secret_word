@@ -165,7 +165,7 @@ export class App {
     this.renderSlate();
     this.renderStatus();
     this.renderKeyboard();
-    if (this.overlay && this.overlay !== "fsAsk") this.renderOverlay();
+    if (this.overlay === "book" || this.overlay === "log" || this.overlay === "card" || this.overlay === "pass") this.renderOverlay(undefined, true);
   }
 
   private renderTop() {
@@ -192,8 +192,8 @@ export class App {
     if (practice) {
       const p = this.practice!;
       const left = PRACTICE_CRACKERS - p.lines.length;
-      bar.innerHTML = `<b>${t("practice.title")}</b><span>${p.state === "solved" ? t("practice.solved", { n: p.lines.length }) : p.state === "missed" ? t("practice.missed", { word: esc(p.secret) }) : t("practice.left", { n: left })}</span>
-        ${p.state !== "open" ? `<button class="btn tiny sun" data-act="practiceAgain">${t("practice.again")}</button>` : ""}<button class="btn tiny" data-act="practiceBack">${t("btn.back")}</button>`;
+      setHtml(bar, `<b>${t("practice.title")}</b><span>${p.state === "solved" ? t("practice.solved", { n: p.lines.length }) : p.state === "missed" ? t("practice.missed", { word: esc(p.secret) }) : t("practice.left", { n: left })}</span>
+        ${p.state !== "open" ? `<button class="btn tiny sun" data-act="practiceAgain">${t("practice.again")}</button>` : ""}<button class="btn tiny" data-act="practiceBack">${t("btn.back")}</button>`);
     }
     // the jar of 8 crackers
     const jar = qs(this.el, ".jar");
@@ -216,7 +216,7 @@ export class App {
         }
       }
     }
-    jar.innerHTML = jarHtml;
+    setHtml(jar, jarHtml);
     jar.classList.toggle("evening", !practice && s.evening() && b.state === "open");
 
     // squawk lines
@@ -269,8 +269,8 @@ export class App {
     // your word
     const entry = qs(this.el, ".entry");
     const letters = [...this.input];
-    entry.innerHTML = `<span class="sr">${letters.length ? t("slate.input", { word: this.input }) : t("slate.inputEmpty")}</span>` +
-      Array.from({ length: 5 }, (_, i) => `<span class="slot${i === letters.length ? " caret" : ""}${letters[i] ? " filled" : ""}" aria-hidden="true">${esc(letters[i] ?? "")}</span>`).join("");
+    setHtml(entry, `<span class="sr">${letters.length ? t("slate.input", { word: this.input }) : t("slate.inputEmpty")}</span>` +
+      Array.from({ length: 5 }, (_, i) => `<span class="slot${i === letters.length ? " caret" : ""}${letters[i] ? " filled" : ""}" aria-hidden="true">${esc(letters[i] ?? "")}</span>`).join(""));
   }
 
   private lineHtml(word: string, marks: readonly Mark[], sender: string, evening: boolean) {
@@ -293,7 +293,7 @@ export class App {
     if (this.mode === "practice") {
       main.textContent = t("practice.sub");
       sub.textContent = "";
-      acts.innerHTML = "";
+      setHtml(acts, "");
       return;
     }
     const b = s.board;
@@ -323,10 +323,10 @@ export class App {
     sub.textContent = sb;
     const canPass = b.state === "open" && !s.evening() && s.passesLeft() > 0 && s.passTargets().length > 0;
     const prevMissed = [...s.view.crew.timeline].reverse().find((x) => x.day < b.day && x.status !== "napped" && x.status !== "open");
-    acts.innerHTML = (canPass ? `<button class="btn tiny" data-act="pass">${ICON.gift}<span>${t("btn.pass")}</span></button>` : "") +
+    setHtml(acts, (canPass ? `<button class="btn tiny" data-act="pass">${ICON.gift}<span>${t("btn.pass")}</span></button>` : "") +
       (b.state !== "open" ? `<button class="btn tiny" data-act="card">${ICON.card}<span>${t("btn.card")}</span></button>` : "") +
       `<button class="btn tiny" data-act="practice">${pollyHeadSvg("bt-head")}<span>${t("btn.practice")}</span></button>` +
-      (prevMissed?.status === "missed" && prevMissed.day === dayBefore(b.day) ? `<span class="yesterday">${esc(t("status.yesterday", { word: prevMissed.word }))}</span>` : "");
+      (prevMissed?.status === "missed" && prevMissed.day === dayBefore(b.day) ? `<span class="yesterday">${esc(t("status.yesterday", { word: prevMissed.word }))}</span>` : ""));
   }
 
   private renderKeyboard() {
@@ -334,14 +334,14 @@ export class App {
     if (this.mode === "practice" && this.practice) {
       this.kbd.setLang(this.practice.lang);
       this.kbd.setTints(keyTints(this.practice.lines));
-      this.kbd.setState({ canFeed: this.input.length === 5 && this.practice.state === "open", locked: this.practice.state !== "open" });
+      this.kbd.setState({ canFeed: [...this.input].length === 5 && this.practice.state === "open", locked: this.practice.state !== "open" });
       return;
     }
     const b = s.board;
     this.kbd.setLang(b.lang);
     this.kbd.setTints(keyTints(b.counted));
     const crackers = s.myCrackers();
-    this.kbd.setState({ canFeed: this.input.length === 5 && crackers > 0, locked: crackers <= 0 || b.state !== "open" });
+    this.kbd.setState({ canFeed: [...this.input].length === 5, locked: crackers <= 0 || b.state !== "open", dim: crackers <= 0 });
   }
 
   // ---------------------------------------------------------------- input
@@ -629,10 +629,15 @@ export class App {
     box.innerHTML = "";
   }
 
-  private renderOverlay(flip?: "prev" | "next") {
+  private renderOverlay(flip?: "prev" | "next", live = false) {
     const o = this.overlay;
     if (!o) return;
     const box = qs(this.el, ".overlay");
+    if (live) {
+      const body = box.querySelector(".sheet-body");
+      if (body) setHtml(body as HTMLElement, this.overlayBody(o));
+      return;
+    }
     const title = { book: "book.title", card: "card.title", log: "log.title", settings: "set.title", help: "help.title", pass: "pass.title", fsAsk: "btn.fullscreen" }[o] as MessageKey;
     box.innerHTML = `<div class="sheet panel ${o}" role="dialog" aria-modal="true" aria-label="${t(title)}">
       <div class="sheet-head"><h2>${t(title)}</h2><button class="icon-btn close" data-act="close" aria-label="${t("btn.close")}">✕</button></div>
@@ -761,6 +766,13 @@ export class App {
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Replaces markup only when it changed (re-rendering buttons under a finger swallows the tap). */
+function setHtml(el: HTMLElement, html: string) {
+  if ((el as HTMLElement & { _html?: string })._html === html) return;
+  (el as HTMLElement & { _html?: string })._html = html;
+  el.innerHTML = html;
+}
 
 function dayBefore(day: string): string {
   const d = new Date(`${day}T12:00:00Z`);
