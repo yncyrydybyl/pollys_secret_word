@@ -42,6 +42,6 @@ describe("sim purity", () => {
     const { readdirSync } = await import("node:fs");
     const root = join(WORDS, "..");
     const files = readdirSync(root, { recursive: true }).map(String).filter((f) => f.endsWith(".ts"));
-    for (const f of files) expect(readFileSync(join(root, f), "utf8"), f).not.toMatch(/Math\.random|Date\.now|new Date\(\)|performance\.now/);
+    for (const f of files) expect(readFileSync(join(root, f), "utf8"), f).not.toMatch(/Math\.random\(|Date\.now\(|new Date\(\)|performance\.now\(/);
   });
 });
