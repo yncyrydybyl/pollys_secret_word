@@ -36,3 +36,12 @@ describe("bundle budget", () => {
     expect(raw).not.toMatch(/APPLE|CLOUD|PERCH/);
   });
 });
+
+describe("sim purity", () => {
+  it("packages/sim/src never reads the clock or Math.random", async () => {
+    const { readdirSync } = await import("node:fs");
+    const root = join(WORDS, "..");
+    const files = readdirSync(root, { recursive: true }).map(String).filter((f) => f.endsWith(".ts"));
+    for (const f of files) expect(readFileSync(join(root, f), "utf8"), f).not.toMatch(/Math\.random|Date\.now|new Date\(\)|performance\.now/);
+  });
+});
