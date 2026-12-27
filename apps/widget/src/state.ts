@@ -281,9 +281,16 @@ export class Store {
   }
   private configRaw: [unknown, number, string] | null = null;
 
+  private boardSig(): string {
+    const b = this.view.todayBoard;
+    return `${b.day}|${b.lang}|${b.state}|${b.counted.map((g) => g.id).join(",")}|${b.passes.map((p) => p.id).join(",")}|${b.rejected.map((r) => r.ev.id).join(",")}`;
+  }
+
+  /** Re-folds after new room data. Only a change to today's board restarts the settle wait (ledgers and old days do not). */
   private changed() {
-    this.lastChangeAt = this.real();
+    const before = this.boardSig();
     this.recompute(false);
+    if (this.boardSig() !== before) this.lastChangeAt = this.real();
     this.saveCacheSoon();
     this.ledgerSoon();
   }
