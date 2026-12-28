@@ -6,7 +6,7 @@
  */
 import {
   crewCard, eveningStart, featherWeekProgress, keyTints, LETTERS, MEDALS, nextMidnight, nextTrick, personalStats,
-  practiceGuess, practiceWord, newPractice, TRICKS, PRACTICE_CRACKERS, PRACTICE_MEMORY,
+  practiceGuess, practiceWord, newPractice, TRICKS, PRACTICE_CRACKERS,
   type CountedGuess, type Mark, type MedalId, type Practice,
 } from "@polly/sim";
 import { crackerSvg, crewColor, doodleSvg, esc, ICON, initialOf, markSvg, pollyHeadSvg, stickerDeco } from "../art/svg";
@@ -18,6 +18,7 @@ import type { Scene } from "../render/scene";
 import { localZone, type Store, type StoreEvent } from "../state";
 import { Fullscreen } from "./fullscreen";
 import { Keyboard } from "./keyboard";
+import { enterFeeds } from "./keys";
 
 type Overlay = "book" | "card" | "log" | "settings" | "help" | "pass" | "fsAsk" | null;
 
@@ -30,8 +31,6 @@ export class App {
   input = "";
   mode: "room" | "practice" = "room";
   practice: Practice | null = null;
-  /** Words practised in this session, newest last (a new round skips them). */
-  private practised: string[] = [];
   overlay: Overlay = null;
   private bookPage = -1;
   /** Counted guesses whose letters are being squawked (rendered hidden until revealed). */
@@ -424,8 +423,7 @@ export class App {
     if (e.key === "Enter") {
       // Enter on a focused button runs that button, except on the screen keyboard: there it feeds,
       // so mixing mouse and keyboard never types the focused letter again.
-      const btn = (e.target as HTMLElement)?.closest?.("button");
-      if (btn && !btn.matches(".kbd button[data-k]")) return;
+      if (!enterFeeds(e.target as HTMLElement | null)) return;
       e.preventDefault(); this.key("ENTER"); this.kbd.flash("ENTER"); return;
     }
     if (e.key === "Backspace") { e.preventDefault(); this.key("DEL"); this.kbd.flash("DEL"); return; }
@@ -583,9 +581,9 @@ export class App {
     const s = this.store;
     const lang = s.lang();
     // a fresh word: not in the book, not today's secret, not one of the last rounds
-    const avoid = [...s.view.crew.book.map((p) => p.word), s.board.secret, ...this.practised];
+    const avoid = [...s.view.crew.book.map((p) => p.word), s.board.secret, ...s.practised()];
     const secret = practiceWord(lang, avoid, Date.now());
-    this.practised = [...this.practised, secret].slice(-PRACTICE_MEMORY);
+    s.rememberPractice(secret);
     this.practice = newPractice(lang, secret);
     this.mode = "practice";
     this.input = "";

@@ -1,6 +1,6 @@
 # Polly's Secret Word: report
 
-State on 2026-12-28. Game repo HEAD `ed7ccaf1c79e75e1cef03818fd12d9f02400d8e0` (the commit pinned in the cabinet manifests).
+State on 2026-12-28. The cabinet manifests pin `ed7ccaf1c79e75e1cef03818fd12d9f02400d8e0`. The commit after `2111dd7` adds the hosting setup (`deploy/`), more tests for the three fixes and a practice memory that survives a reload (§2, "Second pass"). Re-pin when the owner updates the manifests.
 
 ## 1. What the game is
 
@@ -22,8 +22,11 @@ Polly's Secret Word (DE "Pollys Geheimwort") is a slow word game for a Matrix ro
 
 | What | How | Result |
 |---|---|---|
-| Unit tests | `npm test` (vitest, 16 files: sim day/cap/solo rule, digest, feedback, secret, medals, practice, words, room fold and replay equality across clients; widget i18n, room, state) | 161/161 pass |
-| Type check and build | `npm run build` (tsc + vite) | ok, `apps/widget/dist` is about 1 MB |
+| Unit tests | `npm test` (vitest, 17 files: sim day/cap/solo rule, digest, feedback, secret, medals, practice, words, room fold and replay equality across clients; widget i18n, keys, room, state) | 168/168 pass (was 161 before the second pass) |
+| Type check | `npm run typecheck` (all workspaces + tools) | ok |
+| Widget build | `npm run build -w @polly/widget` (tsc + vite) | ok, `apps/widget/dist` is about 1 MB |
+| E2E | there is no scripted e2e suite in this repo (`e2e/` holds only screenshots of the manual Playwright rounds) | n/a |
+| Hosting image | `deploy/` staged into a scratch context (`Dockerfile`, `nginx/`, `dist/`), `podman build`, `podman run -p 127.0.0.1:<random>:8080` | `/` 200, `/healthz` 200, SPA fallback 200, missing `/assets/x.js` 404, `/assets/*.js` with `Content-Encoding: br` and `immutable`, `index.html` `no-cache`, CSP header as intended. Headless Chrome on `?mode=local` rendered the game (keyboard, Polly) with no CSP violation. Container stopped and image removed |
 | Build from the pinned commit | `marcade-cabinet/tools/build-widget-bundle.sh pollys_secret_word --src <repo>` (clean checkout of `ed7ccaf`, `npm ci`, `npm run build -w @polly/widget`) | ok, `~/.cache/marcade-cabinet-bundles/pollys_secret_word-ed7ccaf1c79e/apps/widget/dist` |
 | No foreign requests | grep of the dist for `http(s)://` hosts | only string constants in libraries (babel licence comment, pixijs.com, the matrix.to check in matrix-widget-api, w3.org namespaces). Nothing is fetched |
 | Browser play rounds (earlier test round) | Playwright against `?mode=local` with a shared fake clock (`&clock=`), several tabs as crew members, EN and DE, 7 window sizes, reduced motion | screenshots in `e2e/results/` (solo-*, de-*, loss-*, misc-*) |
@@ -35,6 +38,20 @@ Polly's Secret Word (DE "Pollys Geheimwort") is a slow word game for a Matrix ro
 | major | Solo player in daytime gets 2 guesses, then must wait up to about 18 h (`solo-06-no-crackers-daytime.png`) | `83c8614` solo rule: a guess sent with `alone: true` ignores the cap while nobody else has a counted guess or pass that day. The flag travels in the event and in digests, so all clients count the same. GAME.md §3.2 updated. New tests in `packages/sim/test/day.test.ts` | `e2e/results/fix-solo-daytime-4-guesses.png`: 4 guesses in daytime, "Just you here: the whole jar is yours" |
 | major | Physical Enter after clicking an on-screen key types that letter again and never feeds (`misc-enter-desktop.png`) | `8d8cb6c`: a mousedown on the screen keyboard no longer leaves focus on a key. Enter on a focused key button feeds (`physicalKey` in `ui/app.ts`) | `e2e/results/fix-enter-desktop.png`: Z, Z clicked, then Enter gives "Five letters, please!" and no third Z |
 | major | Practice perch repeats words right away and later only replays solved words | `ed7ccaf`: practice draws a fresh word every round, never a repeat within the session and never a word from the book. Tests in `packages/sim/test/practice.test.ts` | `e2e/results/fix-practice-fresh-word.png` |
+
+### Second pass on the three fixes (this commit)
+
+The three fixes were re-checked in code, and the gaps found were closed:
+
+| Issue | Checked | Added |
+|---|---|---|
+| Solo rule | sim (`buildDay`, `crackersFor`, `checkGuess`) and UI (`Store.alone()`, `myCrackers()`, the `alone` flag on sent guesses, the "Just you here" status line) all apply it | `apps/widget/test/state.test.ts` "Store: the solo rule": alone in daytime gives 8 crackers and 4 counted guesses all flagged `alone`; a crewmate in the room or unknown membership keeps the cap of 2; once a crewmate joins and feeds, the lone player's earlier guesses stay but the cap is back |
+| Enter after a screen-key click | `keyboard.ts` stops a mouse click from leaving focus on a key, and `physicalKey` feeds on Enter while a screen key has focus | The Enter rule moved into `apps/widget/src/ui/keys.ts` (`enterFeeds`, no DOM globals) with `apps/widget/test/keys.test.ts`: it feeds with no focus or a focused screen key, and leaves other focused buttons (dialogs, book) to their own Enter |
+| Practice repeats | `practiceWord` draws from the whole answer list (767 DE, 1199 EN), skipping the book, today's secret and recent practice words | The recent-words memory (last 50) was per session and reset on reload. It is now kept per user and room in local storage (`polly.practised.<user>|<room>`, `Store.practised()` / `rememberPractice()`), with a test. GAME.md updated |
+
+### Hosting setup (`deploy/`, this commit)
+
+Ported from Bunkerfunk's `deploy/`: `Dockerfile` (alpine precompress gzip + brotli, then `nginx-unprivileged` on :8080), `nginx/default.conf.template`, Helm chart `helm/pollys-secret-word/` (BuildConfig, ImageStream, Deployment with ImageChange trigger, Service, cert-manager edge-TLS Route), `deploy.sh`, `README.md`, `.gitignore` (`build-context/`). Names: release, image and route `pollys-secret-word`, host `pollys-secret-word.widgets.datanauten.de`, namespace `marcade`, env prefix `POLLY_` (`POLLY_CONNECT_SRC`, `POLLY_FRAME_ANCESTORS`, `NGINX_ENVSUBST_FILTER=^POLLY_`), npm workspace `@polly/widget`. The CSP is strict: `script-src 'self'` with no `'wasm-unsafe-eval'`, because the game ships no WASM (Pixi is imported with `pixi.js/unsafe-eval`). The same token was also dropped from the build's meta CSP in `apps/widget/vite.config.ts`. `connect-src 'self'`. `helm lint` passes, and `helm template` renders the expected names and host offline. Nothing was deployed.
 
 ### Cabinet (changes left uncommitted, see §4)
 
@@ -57,7 +74,9 @@ Polly's Secret Word (DE "Pollys Geheimwort") is a slow word game for a Matrix ro
 | minor | The Marcade app shows the raw Rust error (`kind=org.matrix.rustcomponents.sdk.ErrorKind$Unknown@...`, status code, body) to players when Play fails. A family player needs "The server is busy, try again in a minute" | `GameHomeActivity.failed()` in marcade-cabinet-android (not this repo) |
 | minor | `alone: true` is set by the sender's client. A player could fake it with a modified client and skip the daytime cap until someone else plays that day. This is acceptable for a friendly family game (the engine stops honouring the flag as soon as another member plays), but it is not tamper-proof | `packages/sim` solo rule, GAME.md §3.2 |
 | note | `bundle.git` is a TODO value (`https://github.com/yncyrydybyl/pollys_secret_word.git`). That repo does not exist yet, so CI cannot build this game until the owner creates it and pushes `ed7ccaf` | cabinet manifests |
-| note | `widgetUrl` `https://pollys-secret-word.widgets.datanauten.de/` is a placeholder origin. The APK serves it from its assets, but Element Web needs real hosting. The origin must never change after release (it is the trust anchor and keys local storage) | cabinet manifests |
+| note | `widgetUrl` `https://pollys-secret-word.widgets.datanauten.de/` is not served yet. The hosting setup now exists (`deploy/`, image checked locally), but the release has not been deployed. The APK serves the game from its assets, but Element Web needs the real host. The origin must never change after release (it is the trust anchor and keys local storage) | `deploy/`, owner step 6 |
+| minor | The solo rule counts joined members. A bot or an idle account that has joined the room (common in Element rooms) means nobody is ever "alone", so the daytime cap of 2 applies. The Marcade app's own game rooms have no such member | `Store.alone()` in `apps/widget/src/state.ts` |
+| note | The practice memory lives in local storage per device. A player on two devices can meet a word on the second device that they practised on the first | `Store.practised()` |
 | note | The two `io.element.widgets.layout` capabilities (maximise in Element Web only) are left out of the manifest on purpose, as in the other cabinet games. The Android host never requests them (`layoutCapable` is false for its client id) | `game.json` capabilities |
 
 ## 4. What was not tested
@@ -88,4 +107,4 @@ The same working trees also hold uncommitted changes from other games added in p
 3. Check why matrix.marcade.app answers `429 Server is unavailable` and then `503 Unable to introspect the access token` on `createRoom` (MAS / Synapse health, rate limits). Then rerun the APK round from §4.
 4. Review and commit the cabinet changes (§5). Push the Android branch with `git push --no-verify cabinet HEAD:main` and let CI build the matrix. Tag only when releasing.
 5. Redeploy the provisioner with `games/pollys_secret_word` (needed for join links, the game space `#pollys_secret_word:marcade.app` and single-game accounts; the Marcade app itself does not need it).
-6. Hosting and DNS for `pollys-secret-word.widgets.datanauten.de`, plus a marcade-store catalog entry if the game should also run in Element Web.
+6. Deploy the hosting: `oc login --web https://api.astra.dtn10.de:6443`, then `deploy/deploy.sh` (see `deploy/README.md`). DNS `*.widgets.datanauten.de` already points at the cluster. Add a marcade-store catalog entry if the game should also run in Element Web.

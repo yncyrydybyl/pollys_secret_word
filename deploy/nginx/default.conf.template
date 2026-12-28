@@ -1,0 +1,95 @@
+# nginx config for the Polly's Secret Word Matrix widget (envsubst template).
+#
+# Marcade static-site pattern: precompressed hashed assets with br/gzip
+# negotiation, immutable cache for /assets/, no-cache for the shell, SPA
+# fallback with real 404s under /assets/, /healthz for probes.
+#
+# Loaded in an iframe by Element: never send X-Frame-Options; framing is
+# governed by CSP frame-ancestors.
+#
+# CSP notes
+# - connect-src: the game needs no network; it talks to the Matrix client via
+#   postMessage (not governed by CSP). Injected from $POLLY_CONNECT_SRC.
+# - script-src 'self' only, no 'wasm-unsafe-eval': the game ships no WASM, and
+#   PixiJS v8 is imported with 'pixi.js/unsafe-eval' (no new Function at runtime).
+# - img-src data: blob: - Polly, the stickers and the scene are drawn in code
+#   (SVG data: URLs, canvases used as textures).
+# - media-src blob: - WebAudio.
+
+map $http_accept_encoding $polly_accepts_br {
+    default    "";
+    "~*\bbr\b" "1";
+}
+
+server {
+    listen       8080;
+    listen       [::]:8080;
+    server_name  _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+
+    absolute_redirect off;
+    server_tokens     off;
+    gzip_static       on;
+
+    set $polly_csp "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ${POLLY_CONNECT_SRC}; worker-src 'self' blob:; media-src 'self' blob: data:; manifest-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors ${POLLY_FRAME_ANCESTORS}";
+
+    add_header Content-Security-Policy  $polly_csp        always;
+    add_header Referrer-Policy          "no-referrer"   always;
+    add_header X-Content-Type-Options   "nosniff"       always;
+    add_header Permissions-Policy       "camera=(), microphone=(), geolocation=(), payment=(), gamepad=*" always;
+
+    location = /healthz {
+        access_log off;
+        add_header Content-Type text/plain always;
+        return 200 "ok\n";
+    }
+
+    location ^~ /assets/ {
+        error_page 418 = @polly_brotli;
+        if ($polly_accepts_br) { return 418; }
+
+        add_header Content-Security-Policy $polly_csp       always;
+        add_header Referrer-Policy         "no-referrer" always;
+        add_header X-Content-Type-Options  "nosniff"     always;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Vary          "Accept-Encoding"                     always;
+        try_files $uri =404;
+    }
+
+    location @polly_brotli {
+        root /usr/share/nginx/html-br;
+        add_header Content-Encoding        "br"          always;
+        add_header Content-Security-Policy $polly_csp       always;
+        add_header Referrer-Policy         "no-referrer" always;
+        add_header X-Content-Type-Options  "nosniff"     always;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Vary          "Accept-Encoding"                     always;
+        try_files $uri @polly_identity;
+    }
+
+    location @polly_identity {
+        root /usr/share/nginx/html;
+        add_header Content-Security-Policy $polly_csp       always;
+        add_header Referrer-Policy         "no-referrer" always;
+        add_header X-Content-Type-Options  "nosniff"     always;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Vary          "Accept-Encoding"                     always;
+        try_files $uri =404;
+    }
+
+    # The shell must revalidate so a fix reaches rooms that pinned the widget URL.
+    location = /index.html {
+        add_header Content-Security-Policy $polly_csp       always;
+        add_header Referrer-Policy         "no-referrer" always;
+        add_header X-Content-Type-Options  "nosniff"     always;
+        add_header Permissions-Policy      "camera=(), microphone=(), geolocation=(), payment=(), gamepad=*" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

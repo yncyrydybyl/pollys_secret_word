@@ -102,7 +102,7 @@ Computed locally from `(secret, guess)`; it never travels over the network.
 
 ### 3.6 Solo extras (never touch the room pool)
 
-- **Practice Perch**: a fresh word from the answer list with 6 private crackers. It skips the words in the book (the crew knows them), today's secret and the last 50 practice words of the session, so it never repeats right away and is never a replay. Seeded, local only, no events, no medals (it is practice).
+- **Practice Perch**: a fresh word from the answer list with 6 private crackers. It skips the words in the book (the crew knows them), today's secret and the last 50 practice words on this device (kept in `polly.practised.<user>|<room>`, so a reload does not reset it), so it never repeats right away and is never a replay. Seeded, local only, no events, no medals (it is practice).
 - Before 18:00 a lone player who has used both crackers sees "Polly opens the bowl at 18:00 - in 3 h 12 min".
 
 ---

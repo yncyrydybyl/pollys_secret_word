@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answers, wordForDay, type ConfigEntry } from "@polly/sim";
+import { answers, wordForDay, PRACTICE_MEMORY, type ConfigEntry } from "@polly/sim";
 import { Clock } from "../src/net/clock";
 import { EV } from "../src/net/caps";
 import { Store, SETTLE_MS, type StoreEvent } from "../src/state";
@@ -128,6 +128,58 @@ describe("Store: feeding crackers", () => {
     hub.deliver();
     await flush();
     expect(b.store.settled()).toBe(true);
+  });
+});
+
+describe("Store: the solo rule", () => {
+  const join = (hub: Hub, uid: string, name: string) => hub.stamp(uid, "m.room.member", { membership: "join", displayname: name }, uid);
+
+  it("lets a player alone in the room use the whole jar in daytime, and flags the guesses", async () => {
+    const hub = new Hub();
+    join(hub, "@ann:example.org", "Ann");
+    hub.queue = [];
+    const a = await client(hub, "@ann:example.org", "Ann");
+    expect(a.store.evening()).toBe(false);
+    expect(a.store.alone()).toBe(true);
+    expect(a.store.myCrackers()).toBe(8);
+    const ws = misses().slice(0, 4);
+    for (const w of ws) { expect(await a.store.feed(w)).toEqual({ ok: true }); hub.deliver(); await flush(); }
+    expect(a.store.board.counted.map((g) => g.word)).toEqual(ws);
+    expect(a.store.myCrackers()).toBe(4);
+    const sent = a.room.sent.filter((s) => s.type === EV.guess).map((s) => s.content as { alone?: boolean });
+    expect(sent.every((c) => c.alone === true)).toBe(true);
+  });
+
+  it("keeps the 2-cracker cap with a crewmate in the room, and when membership is unknown", async () => {
+    const hub = new Hub();
+    join(hub, "@ann:example.org", "Ann");
+    join(hub, "@ben:example.org", "Ben");
+    hub.queue = [];
+    const a = await client(hub, "@ann:example.org", "Ann");
+    expect(a.store.alone()).toBe(false);
+    expect(a.store.myCrackers()).toBe(2);
+    const lonely = await client(new Hub(), "@cy:example.org", "Cy");
+    expect(lonely.store.alone()).toBe(false);
+    expect(lonely.store.myCrackers()).toBe(2);
+  });
+
+  it("stops lifting the cap once a crewmate joins and feeds", async () => {
+    const hub = new Hub();
+    join(hub, "@ann:example.org", "Ann");
+    hub.queue = [];
+    const a = await client(hub, "@ann:example.org", "Ann");
+    const ws = misses();
+    for (const w of ws.slice(0, 3)) { await a.store.feed(w); hub.deliver(); await flush(); }
+    expect(a.store.board.counted).toHaveLength(3);
+    join(hub, "@ben:example.org", "Ben");
+    const b = await client(hub, "@ben:example.org", "Ben");
+    hub.deliver(); await flush();
+    expect(a.store.alone()).toBe(false);
+    expect(await b.store.feed(ws[5]!)).toEqual({ ok: true });
+    hub.deliver(); await flush();
+    expect(a.store.board.counted).toHaveLength(4);
+    expect(a.store.myCrackers()).toBe(0);
+    expect(await a.store.feed(ws[6]!)).toEqual({ ok: false, reason: "no-crackers" });
   });
 });
 
@@ -362,6 +414,22 @@ describe("Store: first room setup", () => {
     await flush();
     expect(a.store.lang()).toBe("en");
     expect(a.store.upcomingConfig()?.since).toBe("2026-12-28");
+  });
+});
+
+describe("Store: practice memory", () => {
+  it("remembers practice words across a reload, newest last, without doubles, capped", async () => {
+    const hub = new Hub();
+    const store1 = kv();
+    const a = new Store(new FakeRoom(hub, "@ann:example.org", "Ann"), new Clock(), { kv: store1 });
+    expect(a.practised()).toEqual([]);
+    a.rememberPractice("CRANE"); a.rememberPractice("PLANT"); a.rememberPractice("CRANE");
+    expect(a.practised()).toEqual(["PLANT", "CRANE"]);
+    const again = new Store(new FakeRoom(hub, "@ann:example.org", "Ann"), new Clock(), { kv: store1 });
+    expect(again.practised()).toEqual(["PLANT", "CRANE"]);
+    for (let i = 0; i < 80; i++) again.rememberPractice(`W${i}`);
+    expect(again.practised()).toHaveLength(PRACTICE_MEMORY);
+    expect(again.practised().at(-1)).toBe("W79");
   });
 });
 

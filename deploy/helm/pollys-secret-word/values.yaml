@@ -1,0 +1,85 @@
+# Polly's Secret Word - values for pollys-secret-word.widgets.datanauten.de
+#
+# Deployed as a Helm release in the `marcade` namespace on Astra, next to the
+# other static Matrix widgets (marcade, marcade-store, bunkerfunk, ...).
+# DNS (*.widgets.datanauten.de) already points at lb.astra.dtn10.de.
+# The origin is the widget's trust anchor (cabinet game.json widgetUrl) and
+# keys its local storage: never change the host after release.
+# Client-side apply only:
+#
+#   helm upgrade --install pollys-secret-word deploy/helm/pollys-secret-word -n marcade --server-side=false
+#
+# Override the namespace with NAMESPACE=... in deploy/deploy.sh; the image
+# repository below must then follow (image-registry.../<ns>/pollys-secret-word).
+
+nameOverride: pollys-secret-word
+fullnameOverride: pollys-secret-word
+
+replicaCount: 1
+
+image:
+  repository: image-registry.openshift-image-registry.svc:5000/marcade/pollys-secret-word
+  tag: latest
+  pullPolicy: IfNotPresent
+
+build:
+  enabled: true
+  dockerfilePath: Dockerfile
+
+route:
+  enabled: true
+  host: pollys-secret-word.widgets.datanauten.de
+  annotations:
+    cert-manager.io/issuer-kind: ClusterIssuer
+    cert-manager.io/issuer-name: letsencrypt
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Content-Security-Policy pieces that vary per environment. The rest of the
+# policy is fixed in deploy/nginx/default.conf.template.
+csp:
+  # The game needs no network access: room traffic goes through the Matrix client
+  # via postMessage (widget API), which CSP does not govern.
+  connectSrc: "'self'"
+  # Element Desktop frames from vector://vector, which no https allowlist can
+  # express, hence `*` (same reasoning as the marcade widgets). The explicit
+  # entries document the clients we test with.
+  frameAncestors: "'self' https://chat.blackpony.club https://app.element.io *"
+
+resources:
+  limits:
+    memory: 64Mi
+  requests:
+    cpu: 10m
+    memory: 16Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+  # envsubst writes conf.d at start
+  readOnlyRootFilesystem: false
+
+livenessProbe:
+  httpGet: {path: /healthz, port: http}
+  initialDelaySeconds: 5
+  periodSeconds: 15
+  timeoutSeconds: 2
+readinessProbe:
+  httpGet: {path: /healthz, port: http}
+  initialDelaySeconds: 2
+  periodSeconds: 10
+  timeoutSeconds: 2
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

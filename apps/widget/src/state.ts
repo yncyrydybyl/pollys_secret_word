@@ -9,13 +9,14 @@
  *   polly.ledger.<user>|<room>  signature of the last ledger written (no repeated writes)
  *   polly.medals.<user>|<room>  medals already shown (pop-ups only for new ones)
  *   polly.cheered.<user>|<room> last day whose solve/miss was celebrated on this device
+ *   polly.practised.<user>|<room> the last practice words (a new round skips them)
  *
  * No DOM access here (only timers and storage), so the store runs in unit tests.
  */
 import {
   buildDigest, buildLedger, canReceive, checkGuess, configForDay, crackersFor, digestDay, digestEvents, earnedMedals, foldRoom,
   isAccepted, isEvening, makeConfig, mergeEvents, needsSync, startsToday, normalizeWord, parseConfig, parseDigest, parseHello, parseLedger,
-  parsePerch, passesLeft, poolLeft, progressFor, responderDelay, todayKey, LEDGER_RECENT,
+  parsePerch, passesLeft, poolLeft, progressFor, responderDelay, todayKey, LEDGER_RECENT, PRACTICE_MEMORY,
   type ConfigEntry, type CountedGuess, type DayBoard, type DigestContent, type KnownEvent, type Lang, type Ledger, type MedalId,
   type RejectReason, type RoomEvent as SimEvent, type RoomView,
 } from "@polly/sim";
@@ -578,6 +579,14 @@ export class Store {
 
   /** The last day this device celebrated (solve or miss), so a reload does not cheer twice. */
   cheered(): string { return this.loadJSON<string>(`polly.cheered.${this.scope}`, ""); }
+  /** Practice words of this device, newest last, kept across reloads so a new round never repeats one lately seen. */
+  practised(): string[] {
+    const v = this.loadJSON<unknown>(`polly.practised.${this.scope}`, []);
+    return Array.isArray(v) ? v.filter((w): w is string => typeof w === "string").slice(-PRACTICE_MEMORY) : [];
+  }
+  rememberPractice(word: string) {
+    this.saveJSON(`polly.practised.${this.scope}`, [...this.practised().filter((w) => w !== word), word].slice(-PRACTICE_MEMORY));
+  }
   setCheered(day: string) { this.saveJSON(`polly.cheered.${this.scope}`, day); }
 }
 

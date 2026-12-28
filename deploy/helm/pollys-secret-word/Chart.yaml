@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pollys-secret-word
+version: 0.1.0
+appVersion: "0.1.0"
+description: Polly's Secret Word Matrix widget (static Vite SPA) served by nginx-unprivileged on the Datanauten Astra OpenShift cluster. Templates the on-cluster binary Docker build (BuildConfig + ImageStream) plus Deployment, Service and a cert-manager edge-TLS Route. Derived from the marcade static-site chart.
+type: application

@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pollys-secret-word.fullname" . }}
+  labels:
+    {{- include "pollys-secret-word.labels" . | nindent 4 }}
+  annotations:
+    # OpenShift ImageChange trigger: resolve the ImageStream tag to an immutable
+    # digest and rewrite the container image on every successful build, so
+    # `oc rollout undo` lands on a concrete historical digest (see ADR-0001).
+    image.openshift.io/triggers: |-
+      [{"from":{"kind":"ImageStreamTag","name":"{{ include "pollys-secret-word.fullname" . }}:{{ .Values.image.tag }}"},"fieldPath":"spec.template.spec.containers[0].image"}]
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "pollys-secret-word.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # roll pods when the CSP changes
+        pollys-secret-word/csp-hash: {{ .Values.csp | toJson | sha256sum | trunc 12 | quote }}
+      labels:
+        {{- include "pollys-secret-word.selectorLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: nginx
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            # Rendered into the nginx CSP by the image's envsubst templates
+            # (/etc/nginx/templates/*.template -> conf.d at container start).
+            - name: POLLY_CONNECT_SRC
+              value: {{ .Values.csp.connectSrc | quote }}
+            - name: POLLY_FRAME_ANCESTORS
+              value: {{ .Values.csp.frameAncestors | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
