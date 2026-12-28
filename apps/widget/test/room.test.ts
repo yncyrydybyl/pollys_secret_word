@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { capabilitiesFor, EV, FORBIDDEN, NS, STATE_TYPES, TIMELINE_TYPES } from "../src/net/caps";
-import { Clock, parseAnchor, parseClockParams } from "../src/net/clock";
+import { Clock, nextAnchor, parseAnchor, parseClockParams } from "../src/net/clock";
 import { MarcadeReporter } from "../src/net/marcade";
 import { LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
 import { kv } from "./hub";
@@ -129,6 +129,22 @@ describe("LocalRoom", () => {
 });
 
 describe("Clock", () => {
+  it("keeps the shared fake clock running when a page reloads with the same &clock", () => {
+    const q = new URLSearchParams("clock=2026-12-27T17:59:50Z&speed=60");
+    const first = nextAnchor(parseClockParams(q, 1000), null);
+    expect(first).toMatchObject({ at: 1000, speed: 60 });
+    // reload 5 s later with the same URL: nothing is written, the running anchor stays
+    expect(nextAnchor(parseClockParams(q, 6000), JSON.parse(JSON.stringify(first)))).toBeUndefined();
+    // a different start or speed starts a new anchor
+    const other = nextAnchor(parseClockParams(new URLSearchParams("clock=2026-12-27T23:59:00Z&speed=60"), 7000), first);
+    expect(other).toMatchObject({ at: 7000 });
+    expect(nextAnchor(parseClockParams(new URLSearchParams("clock=2026-12-27T17:59:50Z&speed=10"), 8000), first)).toMatchObject({ speed: 10, at: 8000 });
+    // old anchors without src are replaced once; no params and &clock=off behave as before
+    expect(nextAnchor(parseClockParams(q, 9000), { start: 1, at: 1, speed: 1 })).toMatchObject({ at: 9000 });
+    expect(nextAnchor(null, first)).toBeUndefined();
+    expect(nextAnchor("off", first)).toBeNull();
+  });
+
   it("learns the server skew from arriving events (largest lower bound wins)", () => {
     let real = 1_000_000;
     const c = new Clock(() => real);

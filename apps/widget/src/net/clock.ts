@@ -7,7 +7,9 @@
  * the best estimate (the one with the least delivery delay).
  *
  * Local testing: `&clock=2026-12-27T17:59:50Z&speed=60` runs a fake clock. The anchor is kept in
- * localStorage so every local tab shares the same fake time; `&clock=off` removes it.
+ * localStorage so every local tab shares the same fake time; `&clock=off` removes it. A page load
+ * with the same `&clock`/`&speed` as the stored anchor (a reload, a second tab) keeps the running
+ * clock instead of winding it back; only a different value starts a new anchor.
  */
 export interface ClockAnchor {
   /** Fake time at `at`. */
@@ -60,6 +62,22 @@ export function parseClockParams(q: URLSearchParams, realNow: number): ClockAnch
   return { start, at: realNow, speed };
 }
 
+/** The stored form: the anchor plus the URL values it came from (`src`), so a reload can recognise it. */
+type StoredAnchor = ClockAnchor & { src?: string };
+const srcOf = (a: ClockAnchor) => `${a.start}@${a.speed}`;
+
+/**
+ * What to store for this page load: null = remove, undefined = leave as is. The same `&clock` and
+ * `&speed` as the stored anchor keep it (no rewind on reload); anything else replaces it.
+ */
+export function nextAnchor(p: ClockAnchor | "off" | null, stored: unknown): StoredAnchor | null | undefined {
+  if (p === "off") return null;
+  if (!p) return undefined;
+  const s = stored as StoredAnchor | null;
+  if (parseAnchor(s) && s?.src === srcOf(p)) return undefined;
+  return { ...p, src: srcOf(p) };
+}
+
 export function parseAnchor(raw: unknown): ClockAnchor | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
@@ -74,8 +92,11 @@ export function makeClock(q: URLSearchParams, local: boolean): Clock {
   if (!local) return clock;
   const p = parseClockParams(q, Date.now());
   try {
-    if (p === "off") localStorage.removeItem(ANCHOR_KEY);
-    else if (p) localStorage.setItem(ANCHOR_KEY, JSON.stringify(p));
+    let stored: unknown = null;
+    try { stored = JSON.parse(localStorage.getItem(ANCHOR_KEY) ?? "null"); } catch { /* broken: replace */ }
+    const next = nextAnchor(p, stored);
+    if (next === null) localStorage.removeItem(ANCHOR_KEY);
+    else if (next) localStorage.setItem(ANCHOR_KEY, JSON.stringify(next));
     clock.anchor = parseAnchor(JSON.parse(localStorage.getItem(ANCHOR_KEY) ?? "null"));
     window.addEventListener("storage", (e: StorageEvent) => {
       if (e.key === ANCHOR_KEY) clock.anchor = parseAnchor(JSON.parse(e.newValue ?? "null"));
