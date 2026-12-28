@@ -202,7 +202,7 @@ export const de: Record<MessageKey, string> = {
   "help.6": "Knackt das Wort, damit die Crew-Serie hält und Pollys Buch voller wird. Alle 5 Wörter lernt sie einen Trick. Tage, an denen niemand spielt, brechen die Serie nicht: Dann schläft Polly einfach.",
 
   "practice.title": "Übungsstange",
-  "practice.sub": "6 eigene Kekse für ein altes Wort. Niemand sieht es, keine Medaillen.",
+  "practice.sub": "6 eigene Kekse für ein neues Wort. Niemand sieht es, keine Medaillen.",
   "practice.again": "Noch ein Wort",
   "practice.solved": "Mit Keks {n} geschafft!",
   "practice.missed": "Es war {word}.",

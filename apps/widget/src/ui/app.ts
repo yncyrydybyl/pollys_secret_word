@@ -5,8 +5,8 @@
  * rule: it asks the Store (which asks the engine) and only shows what happened.
  */
 import {
-  crewCard, eveningStart, featherWeekProgress, keyTints, LETTERS, MEDALS, nextMidnight, nextTrick, normalizeWord, personalStats,
-  practiceGuess, practiceWord, newPractice, TRICKS, PRACTICE_CRACKERS,
+  crewCard, eveningStart, featherWeekProgress, keyTints, LETTERS, MEDALS, nextMidnight, nextTrick, personalStats,
+  practiceGuess, practiceWord, newPractice, TRICKS, PRACTICE_CRACKERS, PRACTICE_MEMORY,
   type CountedGuess, type Mark, type MedalId, type Practice,
 } from "@polly/sim";
 import { crackerSvg, crewColor, doodleSvg, esc, ICON, initialOf, markSvg, pollyHeadSvg, stickerDeco } from "../art/svg";
@@ -30,6 +30,8 @@ export class App {
   input = "";
   mode: "room" | "practice" = "room";
   practice: Practice | null = null;
+  /** Words practised in this session, newest last (a new round skips them). */
+  private practised: string[] = [];
   overlay: Overlay = null;
   private bookPage = -1;
   /** Counted guesses whose letters are being squawked (rendered hidden until revealed). */
@@ -580,8 +582,10 @@ export class App {
   private startPractice() {
     const s = this.store;
     const lang = s.lang();
-    const words = s.view.crew.book.map((p) => p.word).filter((w) => normalizeWord(lang, w) === w);
-    const secret = practiceWord(lang, words, Date.now());
+    // a fresh word: not in the book, not today's secret, not one of the last rounds
+    const avoid = [...s.view.crew.book.map((p) => p.word), s.board.secret, ...this.practised];
+    const secret = practiceWord(lang, avoid, Date.now());
+    this.practised = [...this.practised, secret].slice(-PRACTICE_MEMORY);
     this.practice = newPractice(lang, secret);
     this.mode = "practice";
     this.input = "";

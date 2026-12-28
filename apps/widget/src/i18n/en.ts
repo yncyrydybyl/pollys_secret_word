@@ -200,7 +200,7 @@ export const en = {
   "help.6": "Crack the word to keep the crew streak going and fill Polly's book. Every 5 words she learns a trick. Days nobody plays don't break the streak: Polly just naps.",
 
   "practice.title": "Practice perch",
-  "practice.sub": "6 private crackers on an old word. Nobody sees it, no medals.",
+  "practice.sub": "6 private crackers on a fresh word. Nobody sees it, no medals.",
   "practice.again": "Another word",
   "practice.solved": "Got it with cracker {n}!",
   "practice.missed": "It was {word}.",

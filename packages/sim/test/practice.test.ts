@@ -1,16 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { buildDay, crewCard, isAccepted, newPractice, practiceGuess, practiceWord, secretFor, STARTERS } from "../src";
+import { answers, buildDay, crewCard, newPractice, practiceGuess, practiceWord, secretFor } from "../src";
 import { A, at, B, BERLIN, guess, ROOM, wrongWords } from "./helpers";
 
 describe("practice perch", () => {
-  it("starter words are valid answers in both languages", () => {
-    for (const lang of ["en", "de"] as const) for (const w of STARTERS[lang]) expect(isAccepted(lang, w)).toBe(true);
+  it("draws answers, deterministic by seed, and spreads over many words", () => {
+    for (const lang of ["en", "de"] as const) {
+      expect(answers(lang)).toContain(practiceWord(lang, [], 1));
+      expect(practiceWord(lang, [], 7)).toBe(practiceWord(lang, [], 7));
+      expect(new Set(Array.from({ length: 40 }, (_, i) => practiceWord(lang, [], i))).size).toBeGreaterThan(30);
+    }
   });
-  it("uses book words once there are 3, deterministic by seed", () => {
-    expect(STARTERS.en).toContain(practiceWord("en", ["CLOUD", "SPOON"], 1));
-    const book = ["APPLE", "BERRY", "CHAIR", "DAISY"];
-    expect(book).toContain(practiceWord("en", book, 7));
-    expect(practiceWord("en", book, 7)).toBe(practiceWord("en", book, 7));
+  it("never repeats an avoided word (book, today's secret, recent rounds)", () => {
+    for (const lang of ["en", "de"] as const) {
+      const seen: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        const w = practiceWord(lang, seen, 1000 + i);
+        expect(seen).not.toContain(w);
+        seen.push(w);
+      }
+    }
+    const all = answers("en");
+    expect(practiceWord("en", all.slice(1), 3)).toBe(all[0]);
+    expect(all).toContain(practiceWord("en", all, 3));
   });
   it("6 private crackers, solve or miss", () => {
     let p = newPractice("en", "CLOUD");

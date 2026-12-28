@@ -31,7 +31,7 @@ Two concepts were scored 1-10 on fun for the target players, originality, multip
 2. **Crackers.** The shared guesses are crackers Polly eats. A member can **pass** one of their 2 crackers to a crewmate (`pass` event). Passing is the friendly answer to "I have a hunch, give me your cracker!".
 3. **Polly's tricks.** Every 5 words in the book Polly learns a cosmetic trick (hat, eyepatch, shanty hum, nickname greeting, ...). This gives the book a visible goal.
 4. **"Polly is chewing ..."** pending state and a **soft perch claim** (`perch` event, 20 s) that shows "Mia is thinking at the perch" so two people rarely spend the last cracker at once.
-5. **"New word in X h" timer** and a **Practice Perch** for solo play on past words.
+5. **"New word in X h" timer** and a **Practice Perch** for solo play on fresh words.
 
 **Changed on the way in (both concepts):**
 
@@ -102,7 +102,7 @@ Computed locally from `(secret, guess)`; it never travels over the network.
 
 ### 3.6 Solo extras (never touch the room pool)
 
-- **Practice Perch**: replay any word in the book (or, before there are 3, a fixed starter set) with 6 private crackers. Seeded, local only, no events, no medals (it is practice).
+- **Practice Perch**: a fresh word from the answer list with 6 private crackers. It skips the words in the book (the crew knows them), today's secret and the last 50 practice words of the session, so it never repeats right away and is never a replay. Seeded, local only, no events, no medals (it is practice).
 - Before 18:00 a lone player who has used both crackers sees "Polly opens the bowl at 18:00 - in 3 h 12 min".
 
 ---
