@@ -20,6 +20,10 @@ let n = 0;
 export function guess(sender: string, day: string, word: string, ts: number, id = `$g${++n}`): RoomEvent {
   return { id, sender, ts, type: "guess", content: { v: 1, day, word } };
 }
+/** A guess sent by a player who saw nobody else in the room (solo rule). */
+export function soloGuess(sender: string, day: string, word: string, ts: number, id = `$s${++n}`): RoomEvent {
+  return { id, sender, ts, type: "guess", content: { v: 1, day, word, alone: true } };
+}
 export function pass(sender: string, to: string, day: string, ts: number, id = `$p${++n}`): RoomEvent {
   return { id, sender, ts, type: "pass", content: { v: 1, day, to } };
 }

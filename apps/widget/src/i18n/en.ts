@@ -55,6 +55,7 @@ export const en = {
   "status.crackers1": "You have 1 cracker",
   "status.crackersN": "You have {n} crackers",
   "status.pool": "{n} of 8 left in the jar",
+  "status.solo": "Just you here: the whole jar is yours",
   "status.bowlAt": "Polly opens the bowl at 18:00, in {t}",
   "status.bowlOpen": "Evening: the bowl is open, anyone can feed Polly",
   "status.solved": "{name} cracked it with cracker {n}!",
@@ -195,7 +196,7 @@ export const en = {
   "help.2": "The room shares 8 crackers a day, and each of you may feed Polly 2. Type a word and tap Feed.",
   "help.3": "Polly squawks your word back letter by letter:",
   "help.4": "Have a hunch but no cracker? A crewmate can pass you one of theirs.",
-  "help.5": "From 18:00 Polly tips the leftovers into a bowl: anyone may feed her then.",
+  "help.5": "From 18:00 Polly tips the leftovers into a bowl: anyone may feed her then. Alone in the room? Then the whole jar is yours at any time.",
   "help.6": "Crack the word to keep the crew streak going and fill Polly's book. Every 5 words she learns a trick. Days nobody plays don't break the streak: Polly just naps.",
 
   "practice.title": "Practice perch",

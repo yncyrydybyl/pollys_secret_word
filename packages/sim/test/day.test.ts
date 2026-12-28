@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildDay, checkGuess, crackersFor, isAccepted, passesLeft, poolLeft, secretFor, type DayBoard, type RoomEvent } from "../src";
-import { A, at, B, BERLIN, BERLIN_DE, C, D, E, guess, pass, ROOM, shuffled, wrongWords } from "./helpers";
+import { buildDay, buildDigest, checkGuess, crackersFor, digestEvents, isAccepted, parseDigest, passesLeft, poolLeft, secretFor, type DayBoard, type RoomEvent } from "../src";
+import { A, at, B, BERLIN, BERLIN_DE, C, D, E, guess, pass, ROOM, shuffled, soloGuess, wrongWords } from "./helpers";
 
 const DAY = "2026-12-27";
 const SECRET = secretFor(ROOM, "en", DAY);
@@ -54,6 +54,50 @@ describe("buildDay: crackers and the cap", () => {
       expect(b.solvedBy).toBe(E);
       expect(b.rejected.map((r) => [r.ev.id, r.reason])).toEqual([["$zzz", "dozed"]]);
     }
+  });
+});
+
+describe("buildDay: the solo rule", () => {
+  it("a player alone in the room can use the whole jar in the morning", () => {
+    const evs = W.slice(0, 9).map((w, i) => soloGuess(A, DAY, w, at(`${DAY}T09:0${i}`)));
+    const b = build(evs);
+    expect(b.counted).toHaveLength(8);
+    expect(b.counted.every((g) => g.alone && !g.evening)).toBe(true);
+    expect(b.state).toBe("missed");
+    expect(reasons(b)).toEqual(["dozed"]);
+  });
+  it("crackersFor and checkGuess give the whole jar only when alone and nobody else fed", () => {
+    const b = build([soloGuess(A, DAY, W[0]!, at(`${DAY}T09:00`)), soloGuess(A, DAY, W[1]!, at(`${DAY}T09:01`))]);
+    const t = at(`${DAY}T10:00`);
+    expect(crackersFor(b, A, t)).toBe(0);
+    expect(crackersFor(b, A, t, true)).toBe(6);
+    expect(checkGuess(b, A, W[2]!, t, (w) => isAccepted("en", w), true)).toEqual({ ok: true });
+    expect(checkGuess(b, A, W[2]!, t, (w) => isAccepted("en", w))).toEqual({ ok: false, reason: "no-crackers" });
+    const withB = build([guess(B, DAY, W[5]!, at(`${DAY}T08:00`)), soloGuess(A, DAY, W[0]!, at(`${DAY}T09:00`)), soloGuess(A, DAY, W[1]!, at(`${DAY}T09:01`))]);
+    expect(crackersFor(withB, A, t, true)).toBe(0);
+  });
+  it("the flag stops working once somebody else feeds; earlier solo guesses still count", () => {
+    const evs = [
+      soloGuess(A, DAY, W[0]!, at(`${DAY}T09:00`)), soloGuess(A, DAY, W[1]!, at(`${DAY}T09:01`)), soloGuess(A, DAY, W[2]!, at(`${DAY}T09:02`)),
+      guess(B, DAY, W[3]!, at(`${DAY}T10:00`)),
+      soloGuess(A, DAY, W[4]!, at(`${DAY}T11:00`)),
+    ];
+    for (let s = 0; s < 10; s++) {
+      const b = build(shuffled(evs, s));
+      expect(b.counted.map((g) => g.word)).toEqual([W[0], W[1], W[2], W[3]]);
+      expect(reasons(b)).toEqual(["cap"]);
+    }
+  });
+  it("a guess without the flag is capped as before, even if nobody else fed", () => {
+    const b = build([soloGuess(A, DAY, W[0]!, at(`${DAY}T09:00`)), soloGuess(A, DAY, W[1]!, at(`${DAY}T09:01`)), guess(A, DAY, W[2]!, at(`${DAY}T09:02`))]);
+    expect(reasons(b)).toEqual(["cap"]);
+  });
+  it("a digest carries the flag, so a newcomer rebuilds the same board", () => {
+    const b = build(W.slice(0, 5).map((w, i) => soloGuess(A, DAY, w, at(`${DAY}T09:0${i}`))));
+    const d = parseDigest(JSON.parse(JSON.stringify(buildDigest([b]))))!;
+    const re = build(digestEvents(d.days));
+    expect(re.counted.map((g) => g.word)).toEqual(b.counted.map((g) => g.word));
+    expect(re.counted).toHaveLength(5);
   });
 });
 

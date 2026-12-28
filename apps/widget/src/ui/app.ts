@@ -354,6 +354,7 @@ export class App {
       const pool = s.poolLeft();
       m = s.evening() ? t("status.bowlOpen") : n === 0 ? t("status.crackers0") : n === 1 ? t("status.crackers1") : t("status.crackersN", { n });
       const bits = [t("status.pool", { n: pool })];
+      if (!s.evening() && s.alone() && n === pool && pool > 0) bits.push(t("status.solo"));
       if (!s.evening() && n === 0 && pool > 0) bits.push(t("status.bowlAt", { t: duration(eveningStart(now, b.tz) - now) }));
       const perch = s.perchers().map((u) => s.name(u));
       if (perch.length === 1) bits.push(t("status.perch1", { name: perch[0]! }));

@@ -57,6 +57,7 @@ export const de: Record<MessageKey, string> = {
   "status.crackers1": "Du hast 1 Keks",
   "status.crackersN": "Du hast {n} Kekse",
   "status.pool": "Noch {n} von 8 in der Dose",
+  "status.solo": "Nur du bist hier: Die ganze Dose gehört dir",
   "status.bowlAt": "Um 18:00 macht Polly die Schale auf, in {t}",
   "status.bowlOpen": "Abend: Die Schale ist offen, alle dürfen Polly füttern",
   "status.solved": "{name} hat es mit Keks {n} geknackt!",
@@ -197,7 +198,7 @@ export const de: Record<MessageKey, string> = {
   "help.2": "Der Raum teilt sich 8 Kekse am Tag, und jede:r von euch darf Polly 2 davon füttern. Tipp ein Wort und tipp auf Füttern.",
   "help.3": "Polly krächzt dein Wort Buchstabe für Buchstabe zurück:",
   "help.4": "Du hast eine Ahnung, aber keinen Keks mehr? Jemand aus der Crew kann dir einen abgeben.",
-  "help.5": "Ab 18:00 kippt Polly die übrigen Kekse in eine Schale: Dann dürfen alle füttern.",
+  "help.5": "Ab 18:00 kippt Polly die übrigen Kekse in eine Schale: Dann dürfen alle füttern. Allein im Raum? Dann gehört dir die ganze Dose, zu jeder Uhrzeit.",
   "help.6": "Knackt das Wort, damit die Crew-Serie hält und Pollys Buch voller wird. Alle 5 Wörter lernt sie einen Trick. Tage, an denen niemand spielt, brechen die Serie nicht: Dann schläft Polly einfach.",
 
   "practice.title": "Übungsstange",

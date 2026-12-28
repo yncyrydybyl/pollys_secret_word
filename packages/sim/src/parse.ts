@@ -28,15 +28,17 @@ export interface GuessContent {
   v: 1;
   day: string;
   word: string;
+  /** The sender saw nobody else in the room when feeding (solo rule, GAME.md §3.2). */
+  alone?: true;
 }
 
 /** A guess is valid only as an accepted word of the day's language. */
-export function parseGuess(content: unknown, lang: Lang): { day: string; word: string } | null {
+export function parseGuess(content: unknown, lang: Lang): { day: string; word: string; alone: boolean } | null {
   const c = obj(content);
   if (!c || c.v !== PROTOCOL || !isDay(c.day) || typeof c.word !== "string" || c.word.length > 10) return null;
   const word = normalizeWord(lang, c.word);
   if (!word || word !== c.word || !isAccepted(lang, word)) return null;
-  return { day: c.day, word };
+  return { day: c.day, word, alone: c.alone === true };
 }
 
 export interface PassContent {

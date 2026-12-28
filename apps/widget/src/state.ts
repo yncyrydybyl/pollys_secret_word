@@ -347,10 +347,18 @@ export class Store {
 
   // ------------------------------------------------------------ what the UI asks
 
+  /**
+   * I am the only member of the room I can see (solo rule, GAME.md §3.2): my guesses carry
+   * `alone`, which lifts the cap while nobody else has fed today. Unknown membership is not alone.
+   */
+  alone(): boolean {
+    return this.members.size > 0 && [...this.members].every((u) => u === this.me);
+  }
+
   /** Crackers I can feed right now (own pending ones already taken off). */
   myCrackers(): number {
     const b = this.board;
-    const left = crackersFor(b, this.me, this.now());
+    const left = crackersFor(b, this.me, this.now(), this.alone());
     const pend = this.pending.filter((p) => p.day === b.day).length;
     return Math.max(0, Math.min(left - pend, poolLeft(b) - pend));
   }
@@ -389,7 +397,7 @@ export class Store {
     if (!w) return { ok: false, reason: "length" };
     if (this.myCrackers() <= 0) return { ok: false, reason: poolLeft(b) ? "no-crackers" : "closed" };
     if (this.pending.some((p) => p.word === w)) return { ok: false, reason: "repeat" };
-    const c = checkGuess(b, this.me, w, this.now(), (x) => isAccepted(b.lang, x));
+    const c = checkGuess(b, this.me, w, this.now(), (x) => isAccepted(b.lang, x), this.alone());
     return c.ok ? { ok: true } : c;
   }
 
@@ -406,7 +414,7 @@ export class Store {
     this.pending.push(p);
     this.emit({ k: "view" });
     try {
-      const r = await this.room.send(EV.guess, { v: 1, day: b.day, word });
+      const r = await this.room.send(EV.guess, { v: 1, day: b.day, word, ...(this.alone() ? { alone: true } : {}) });
       if (this.pending.includes(p)) {
         if (r.event_id && this.known.has(r.event_id)) this.dropPending(p, r.event_id);
         else p.eventId = r.event_id;

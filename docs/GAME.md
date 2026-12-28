@@ -69,7 +69,8 @@ You open it on your phone, look at the slate, maybe feed a cracker, and go back 
 - A guess is a word of exactly 5 letters from the room language's **accepted list** (§9). Otherwise Polly tilts her head: "Never heard of it." Nothing is sent.
 - Each day has **8 crackers** for the whole room.
 - **Cap:** before 18:00 local time (by the event's `origin_server_ts`), a member may have at most `2 + received passes - given passes` counted guesses that day.
-- **Evening rule:** from 18:00 local, the cap is lifted. Polly tips the leftover crackers into a bowl and anyone may use them, so solo players and small crews can always finish.
+- **Evening rule:** from 18:00 local, the cap is lifted. Polly tips the leftover crackers into a bowl and anyone may use them, so small crews can always finish.
+- **Solo rule:** a player who sees nobody else in the room (the client's joined members are only themselves) sends guesses with `alone: true`. Such a guess ignores the cap as long as nobody else has a counted guess or pass that day, so a player alone in the room can use the whole jar at any hour. The flag travels in the event (and in digests), so every client counts the same, whatever membership it knows. Once somebody else feeds or passes, the flag no longer lifts the cap; the solo guesses already counted stay counted. The status line says "Just you here: the whole jar is yours".
 - **Pass:** before 18:00 a member may pass one unused cracker to another member who is in the room (`pass` event). Membership is checked by the UI when sending only; the engine accepts any well-formed other mxid, because membership knowledge differs between clients and the board must not. A member can give at most 2 and receive at most 2 per day. A pass that would make the giver's cap negative does not count. Passes do nothing after 18:00 (everybody can guess anyway).
 - A guess stops counting when the day is solved or 8 guesses already count.
 - A guess that loses a race (e.g. two people feed the 8th cracker within seconds) is shown as "Polly dozed off - your cracker is back" and changes nothing.
@@ -160,13 +161,13 @@ No game server. A pure engine in `packages/sim` turns room events into the day b
 |---|---|---|---|
 | `io.pollys_secret_word.config` | state, `state_key` `""` | `{v:1, lang:"en"\|"de", tz:string(≤40, IANA), since:"YYYY-MM-DD", prev?:[[since, lang, tz]] (≤8), first?:true}` | `since` must be > the day key of the event's ts (in the new zone, in UTC and in every zone in `prev`), otherwise it is read as the next such day. Exception: `first:true` without `prev` may start on the UTC day of the event when the new zone is not behind UTC (§3.1). Only the latest state event is readable, so `prev` carries the earlier settings for past days (written by `makeConfig`). Listed under `send.state_event` so the cabinet sets it to power level 0. Element Web: without power, defaults are used and the UI says who can change it. |
 | `io.pollys_secret_word.ledger` | state, `state_key` = own mxid (timeline fallback when state is blocked) | `{v:1, ts, name?:string(≤24), days:[[day, solved:0\|1, n:0..8]] (≤400), recent: DigestDay[] (≤14)}` | Each player writes only their own ledger. It is a cache that survives partial history: merged add-only, a day can go from unknown → napped → missed/solved and from missed → solved (only via `recent` guesses that check out), never back. |
-| `io.pollys_secret_word.guess` | timeline | `{v:1, day:"YYYY-MM-DD", word:string(5 letters)}` | The cracker. |
+| `io.pollys_secret_word.guess` | timeline | `{v:1, day:"YYYY-MM-DD", word:string(5 letters), alone?:true}` | The cracker. `alone` = sender saw nobody else in the room (solo rule, §3.2). |
 | `io.pollys_secret_word.pass` | timeline | `{v:1, day, to:mxid}` | Gives one cracker. |
 | `io.pollys_secret_word.perch` | timeline | `{v:1, day}` | Soft "I am typing a guess" claim, shown for 20 s after it arrives. Never blocks anybody. Sent on the first typed letter, only when the jar has 3 or fewer crackers left and the sender has one, at most once per 30 s. |
 | `io.pollys_secret_word.hello` | timeline | `{v:1}` | "I am missing history." |
 | `io.pollys_secret_word.digest` | timeline | `{v:1, re?:event_id, days: DigestDay[] (≤30)}` | Catch-up answer. |
 
-`DigestDay = {day, guesses: [[sender, word, ts, event_id]] (≤8 counted + ≤4 rejected), passes: [[sender, to, ts, event_id]] (≤16)}`. Passes are capped at 16, not 8: with up to 12 members more than 8 passes can count, and a dropped pass would change other clients' caps.
+`DigestDay = {day, guesses: [[sender, word, ts, event_id, 1?]] (≤8 counted + ≤4 rejected; the optional 5th item 1 = the guess carried `alone`), passes: [[sender, to, ts, event_id]] (≤16)}`. Passes are capped at 16, not 8: with up to 12 members more than 8 passes can count, and a dropped pass would change other clients' caps.
 
 ### 6.2 Counting rules (the heart of `packages/sim/src/day.ts`)
 

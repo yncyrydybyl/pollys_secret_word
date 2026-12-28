@@ -32,6 +32,8 @@ export interface CountedGuess {
   marks: Mark[];
   /** Sent from 18:00 local, when the cap is lifted. */
   evening: boolean;
+  /** The guess carried the solo flag (`alone`); kept so digests can pass it on. */
+  alone: boolean;
   /** The sender's counted guesses before this one (0 = their first cracker of the day). */
   nth: number;
 }
@@ -90,6 +92,13 @@ const member = (m: Record<string, MemberDay>, who: string): MemberDay =>
 
 export const capOf = (m: MemberDay | undefined) => (m ? BASE_CAP + m.passesIn - m.passesOut : BASE_CAP);
 
+/**
+ * Solo rule (GAME.md §3.2): nobody but `who` has fed or passed (or been passed) a cracker today.
+ * Together with the `alone` flag of a guess this lifts the cap, so a player alone in the room can
+ * use the whole jar at any hour.
+ */
+export const onlyFeeder = (m: Record<string, MemberDay>, who: string) => Object.keys(m).every((k) => k === who);
+
 export function buildDay(input: BuildDayInput): DayBoard {
   const { roomId, day } = input;
   const cfg = configForDay(input.config, day);
@@ -114,9 +123,9 @@ export function buildDay(input: BuildDayInput): DayBoard {
       if (evDay < day) { reject(ev, "invalid"); continue; }
       if (closed) { reject(ev, "dozed"); continue; }
       const me = member(m, ev.sender);
-      if (!evening && me.counted >= capOf(me)) { reject(ev, "cap"); continue; }
+      if (!evening && me.counted >= capOf(me) && !(g.alone && onlyFeeder(m, ev.sender))) { reject(ev, "cap"); continue; }
       const marks = feedback(secret, g.word);
-      board.counted.push({ id: ev.id, sender: ev.sender, ts: ev.ts, word: g.word, marks, evening, nth: me.counted });
+      board.counted.push({ id: ev.id, sender: ev.sender, ts: ev.ts, word: g.word, marks, evening, alone: g.alone, nth: me.counted });
       me.counted++;
       if (g.word === secret) {
         board.state = "solved";
@@ -153,11 +162,14 @@ export function poolLeft(b: DayBoard): number {
   return b.state === "solved" || b.state === "missed" || b.state === "napped" ? 0 : Math.max(0, POOL - b.counted.length);
 }
 
-/** How many crackers `who` may feed at server time `ts` (the evening rule lifts the cap). */
-export function crackersFor(b: DayBoard, who: string, ts: number): number {
+/**
+ * How many crackers `who` may feed at server time `ts`. The evening rule lifts the cap, and so does
+ * the solo rule when `alone` (the sender sees nobody else in the room) and nobody else fed today.
+ */
+export function crackersFor(b: DayBoard, who: string, ts: number, alone = false): number {
   const pool = poolLeft(b);
   if (pool === 0 || dayKey(ts, b.tz) !== b.day) return 0;
-  if (isEvening(ts, b.tz)) return pool;
+  if (isEvening(ts, b.tz) || (alone && onlyFeeder(b.members, who))) return pool;
   const m = b.members[who];
   return Math.min(pool, Math.max(0, capOf(m) - (m?.counted ?? 0)));
 }
@@ -178,10 +190,10 @@ export function canReceive(b: DayBoard, to: string): boolean {
 export type GuessCheck = { ok: true } | { ok: false; reason: "unknown" | "length" | "no-crackers" | "closed" | "repeat" };
 
 /** UI pre-check before sending a guess (the room is still the judge). */
-export function checkGuess(b: DayBoard, who: string, word: string, ts: number, accepted: (w: string) => boolean): GuessCheck {
+export function checkGuess(b: DayBoard, who: string, word: string, ts: number, accepted: (w: string) => boolean, alone = false): GuessCheck {
   if ([...word].length !== 5) return { ok: false, reason: "length" };
   if (poolLeft(b) === 0) return { ok: false, reason: "closed" };
-  if (crackersFor(b, who, ts) <= 0) return { ok: false, reason: "no-crackers" };
+  if (crackersFor(b, who, ts, alone) <= 0) return { ok: false, reason: "no-crackers" };
   if (!accepted(word)) return { ok: false, reason: "unknown" };
   if (b.counted.some((g) => g.word === word)) return { ok: false, reason: "repeat" };
   return { ok: true };
