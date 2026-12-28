@@ -207,7 +207,7 @@ Manifest `notifications`: `{type:"io.pollys_secret_word.guess", when:"sender != 
 
 ### 6.6 Local testing
 
-`?mode=local&name=A` / `&name=B` over BroadcastChannel `pollys-secret-word` and a localStorage log (`polly.local.log`, last 1500 events). `&room=<name>` keeps local rooms apart. `&clock=2026-12-27T17:59:50Z&speed=60` gives a fake server clock for the 18:00 and midnight edges; the anchor is shared by all local tabs through localStorage (`&clock=off` clears it). `window.polly = {store, app, scene, clock}` is the test hook.
+`?mode=local&name=A` / `&name=B` over BroadcastChannel `pollys-secret-word` and a localStorage log (`polly.local.log`, last 1500 events). `&room=<name>` keeps local rooms apart: each gets its own log (`polly.local.log:!<name>:local`) and channel (`pollys-secret-word:!<name>:local`). `&clock=2026-12-27T17:59:50Z&speed=60` gives a fake server clock for the 18:00 and midnight edges; the anchor is shared by all local tabs through localStorage (`&clock=off` clears it). `window.polly = {store, app, scene, clock}` is the test hook.
 
 ### 6.7 Widget notes (as built)
 

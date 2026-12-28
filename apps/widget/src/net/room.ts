@@ -183,6 +183,16 @@ export class MatrixRoom implements Room {
 export const LOCAL_LOG = "polly.local.log";
 export const LOCAL_CHANNEL = "pollys-secret-word";
 export const LOCAL_MAX = 1500;
+export const LOCAL_DEFAULT_ROOM = "!polly:local";
+
+/** Room id for `&room=<name>` ("!polly:local" without it). */
+export const localRoomId = (q: URLSearchParams): string => {
+  const n = (q.get("room") ?? "").replace(/[^\w-]/g, "").slice(0, 32);
+  return n ? `!${n}:local` : LOCAL_DEFAULT_ROOM;
+};
+/** Each local room has its own event log and BroadcastChannel; the default room keeps the plain names. */
+export const localLogKey = (roomId: string) => roomId === LOCAL_DEFAULT_ROOM ? LOCAL_LOG : `${LOCAL_LOG}:${roomId}`;
+export const localChannelName = (roomId: string) => roomId === LOCAL_DEFAULT_ROOM ? LOCAL_CHANNEL : `${LOCAL_CHANNEL}:${roomId}`;
 
 /** Storage as the local room needs it (localStorage in the browser, a Map in tests). */
 export interface KV {
@@ -197,7 +207,8 @@ export const localMxid = (name: string) => `@${name.toLowerCase().replace(/[^a-z
 
 /**
  * Offline room for dev and multi-tab tests: `?mode=local&name=A` and `&name=B` in two tabs share
- * one event log (localStorage) and see each other's events live (BroadcastChannel). The own echo
+ * one event log (localStorage) and see each other's events live (BroadcastChannel). `&room=<name>`
+ * gives a separate log and channel, so local rooms in one browser profile never mix. The own echo
  * arrives asynchronously, like a Matrix remote echo, with the (possibly fake) clock as server ts.
  */
 export class LocalRoom implements Room {
@@ -212,10 +223,12 @@ export class LocalRoom implements Room {
   private ch: BroadcastChannel | null = null;
   private subs: ((e: RoomEvent) => void)[] = [];
   private seq = 0;
+  private readonly logKey: string;
 
   constructor(q: URLSearchParams, private now: () => number = () => Date.now(), private kv: KV = localStorage, channel?: BroadcastChannel | null) {
     this.clientId = clientIdOf(q);
-    this.roomId = q.get("room") ? `!${q.get("room")!.replace(/[^\w-]/g, "").slice(0, 32)}:local` : "!polly:local";
+    this.roomId = localRoomId(q);
+    this.logKey = localLogKey(this.roomId);
     let name = q.get("name")?.trim().slice(0, 24);
     if (!name) {
       name = kv.getItem("polly.local.name") ?? "";
@@ -229,7 +242,7 @@ export class LocalRoom implements Room {
     this.names.set(this.me, name);
     for (const e of this.log()) if (e.sender_name) this.names.set(e.sender, e.sender_name);
     try {
-      this.ch = channel === undefined ? new BroadcastChannel(LOCAL_CHANNEL) : channel;
+      this.ch = channel === undefined ? new BroadcastChannel(localChannelName(this.roomId)) : channel;
       if (this.ch) this.ch.onmessage = (m: MessageEvent) => {
         const e = m.data as Logged;
         if (!e || typeof e.type !== "string") return;
@@ -243,7 +256,7 @@ export class LocalRoom implements Room {
 
   private log(): Logged[] {
     try {
-      const l = JSON.parse(this.kv.getItem(LOCAL_LOG) ?? "[]") as unknown;
+      const l = JSON.parse(this.kv.getItem(this.logKey) ?? "[]") as unknown;
       return Array.isArray(l) ? (l as Logged[]) : [];
     } catch { return []; }
   }
@@ -251,7 +264,7 @@ export class LocalRoom implements Room {
     e.sender_name = this.myName;
     const l = this.log();
     l.push(e);
-    try { this.kv.setItem(LOCAL_LOG, JSON.stringify(l.slice(-LOCAL_MAX))); } catch { /* full */ }
+    try { this.kv.setItem(this.logKey, JSON.stringify(l.slice(-LOCAL_MAX))); } catch { /* full */ }
     try { this.ch?.postMessage(e); } catch { /* closed */ }
     if (echo) setTimeout(() => this.subs.forEach((f) => f(e)), 30);
   }

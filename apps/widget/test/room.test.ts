@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { capabilitiesFor, EV, FORBIDDEN, NS, STATE_TYPES, TIMELINE_TYPES } from "../src/net/caps";
 import { Clock, parseAnchor, parseClockParams } from "../src/net/clock";
 import { MarcadeReporter } from "../src/net/marcade";
-import { LOCAL_LOG, LOCAL_MAX, LocalRoom, localMxid, toEv, type RoomEvent } from "../src/net/room";
+import { LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
 import { kv } from "./hub";
 
 /** Two BroadcastChannel ends wired to each other (each tab hears the others, never itself). */
@@ -106,6 +106,20 @@ describe("LocalRoom", () => {
     expect(localMxid("!!!")).toBe("@guest:local");
     const r = new LocalRoom(new URLSearchParams("name=A&room=family"), () => 1, kv(), null);
     expect(r.roomId).toBe("!family:local");
+  });
+
+  it("keeps the event logs of different &room= rooms apart", async () => {
+    const store = kv();
+    const a = new LocalRoom(new URLSearchParams("name=Ann&room=one"), () => 1, store, null);
+    const b = new LocalRoom(new URLSearchParams("name=Ben&room=two"), () => 2, store, null);
+    const c = new LocalRoom(new URLSearchParams("name=Cat"), () => 3, store, null);
+    await a.send(EV.perch, { v: 1, day: "2026-12-27" });
+    expect(await a.readTimeline(EV.perch, 10)).toHaveLength(1);
+    expect(await b.readTimeline(EV.perch, 10)).toEqual([]);
+    expect(await c.readTimeline(EV.perch, 10)).toEqual([]);
+    expect((await b.readState("m.room.member")).map((e) => e.state_key)).toEqual(["@ben:local"]);
+    expect(localLogKey(c.roomId)).toBe(LOCAL_LOG);
+    expect(localChannelName(a.roomId)).not.toBe(localChannelName(b.roomId));
   });
 
   it("normalises raw Matrix events and rejects junk", () => {
