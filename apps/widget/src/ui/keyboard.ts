@@ -21,6 +21,10 @@ export class Keyboard {
   constructor(private onKey: (k: string) => void) {
     this.el.className = "kbd";
     this.el.setAttribute("role", "group");
+    // A mouse click must not leave focus on a key: physical Enter / Space would click it again.
+    this.el.addEventListener("mousedown", (e) => {
+      if ((e.target as HTMLElement).closest("button[data-k]")) e.preventDefault();
+    });
     this.el.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest("button[data-k]") as HTMLButtonElement | null;
       if (b && !b.disabled) this.onKey(b.dataset.k!);

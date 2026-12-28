@@ -419,7 +419,13 @@ export class App {
     if (this.overlay) { if (e.key === "Escape") this.close(); return; }
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (e.key === "Enter") { if ((e.target as HTMLElement)?.tagName === "BUTTON") return; e.preventDefault(); this.key("ENTER"); this.kbd.flash("ENTER"); return; }
+    if (e.key === "Enter") {
+      // Enter on a focused button runs that button, except on the screen keyboard: there it feeds,
+      // so mixing mouse and keyboard never types the focused letter again.
+      const btn = (e.target as HTMLElement)?.closest?.("button");
+      if (btn && !btn.matches(".kbd button[data-k]")) return;
+      e.preventDefault(); this.key("ENTER"); this.kbd.flash("ENTER"); return;
+    }
     if (e.key === "Backspace") { e.preventDefault(); this.key("DEL"); this.kbd.flash("DEL"); return; }
     if (e.key.length !== 1) return;
     const k = e.key.toLocaleUpperCase("de-DE");
