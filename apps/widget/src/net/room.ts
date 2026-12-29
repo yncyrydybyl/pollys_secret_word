@@ -17,7 +17,7 @@ import { WidgetApi, WidgetApiToWidgetAction, type IWidgetApiRequest, type IRoomE
 import { capabilitiesFor, MEMBER } from "./caps";
 import type { Clock } from "./clock";
 
-export { EV, NS, POWER, MEMBER, LAYOUT, layoutCapable } from "./caps";
+export { EV, NS, POWER, MEMBER, CREATE, LAYOUT, layoutCapable } from "./caps";
 
 /**
  * The client that hosts the widget, from the MSC2873 `clientId` URL template variable:

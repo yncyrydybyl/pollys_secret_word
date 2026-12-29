@@ -21,6 +21,7 @@ A unit test (`test/room.test.ts`) fails when a requested capability is missing f
 | `org.matrix.msc2762.receive.state_event:io.pollys_secret_word.ledger` | read the crew's ledgers: streak, book and mood for late joiners and reloads |
 | `org.matrix.msc2762.receive.state_event:m.room.member` | display names, and who is in the room (a cracker can only be passed to a member); a new member gets a digest |
 | `org.matrix.msc2762.receive.state_event:m.room.power_levels#` (state key `""`) | read only: write the ledger as state or straight to the timeline (no 403 every session), and show whether you may change the room settings |
+| `org.matrix.msc2762.receive.state_event:m.room.create#` (state key `""`) | read only: in room version 12 and later the room creator (sender of `m.room.create`) and `additional_creators` have the top power level and are not listed in `m.room.power_levels`; without this the creator would be told a moderator must change the settings |
 | `send.event:` / `receive.event:io.pollys_secret_word.guess` | a cracker fed to Polly (`{v, day, word}`) |
 | `send.event:` / `receive.event:io.pollys_secret_word.pass` | a cracker passed to a crewmate (`{v, day, to}`) |
 | `send.event:` / `receive.event:io.pollys_secret_word.perch` | soft "I am thinking at the perch" claim, shown for 20 s, so two people rarely spend the last cracker at once |
@@ -57,6 +58,7 @@ org.matrix.msc2762.send.state_event:io.pollys_secret_word.ledger
 org.matrix.msc2762.receive.state_event:io.pollys_secret_word.ledger
 org.matrix.msc2762.receive.state_event:m.room.member
 org.matrix.msc2762.receive.state_event:m.room.power_levels#
+org.matrix.msc2762.receive.state_event:m.room.create#
 org.matrix.msc2762.send.event:io.pollys_secret_word.guess
 org.matrix.msc2762.receive.event:io.pollys_secret_word.guess
 org.matrix.msc2762.send.event:io.pollys_secret_word.pass

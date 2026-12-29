@@ -4,6 +4,7 @@ import { capabilitiesFor, EV, FORBIDDEN, NS, STATE_TYPES, TIMELINE_TYPES } from 
 import { Clock, nextAnchor, parseAnchor, parseClockParams } from "../src/net/clock";
 import { MarcadeReporter } from "../src/net/marcade";
 import { latestState, LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
+import { canSendState, creatorsOf, creatorsPrivileged, userLevel } from "../src/net/power";
 import { kv } from "./hub";
 
 /** Two BroadcastChannel ends wired to each other (each tab hears the others, never itself). */
@@ -29,6 +30,7 @@ describe("capabilities", () => {
     }
     expect(caps).toContain("org.matrix.msc2762.receive.state_event:m.room.member");
     expect(caps).toContain("org.matrix.msc2762.receive.state_event:m.room.power_levels#");
+    expect(caps).toContain("org.matrix.msc2762.receive.state_event:m.room.create#");
     expect(caps.some((c) => c.includes("send.state_event:m.room.power_levels"))).toBe(false);
     expect(caps.some((c) => c.includes("widgets.layout"))).toBe(false);
     expect(new Set(caps).size).toBe(caps.length);
@@ -218,3 +220,22 @@ describe("latestState: one event per (type, state_key), the newest by origin_ser
   });
 });
 
+describe("power: room version 12 creators", () => {
+  const pl = { users: { "@mod:x": 50 }, users_default: 0, state_default: 50, events: {} };
+  it("gives the sender of m.room.create and additional_creators the top level in v12 only", () => {
+    const v12 = creatorsOf({ sender: "@alice:x", content: { room_version: "12", additional_creators: ["@bob:x", 7] } });
+    expect([...v12].sort()).toEqual(["@alice:x", "@bob:x"]);
+    expect(userLevel(pl, "@alice:x", v12)).toBe(Infinity);
+    expect(canSendState(pl, "@bob:x", "io.pollys_secret_word.config", v12)).toBe(true);
+    expect(canSendState(null, "@alice:x", "io.pollys_secret_word.config", v12)).toBe(true);
+    expect(canSendState(pl, "@carol:x", "io.pollys_secret_word.config", v12)).toBe(false);
+    expect(canSendState(pl, "@mod:x", "io.pollys_secret_word.config", v12)).toBe(true);
+    const v11 = creatorsOf({ sender: "@alice:x", content: { room_version: "11", creator: "@alice:x" } });
+    expect(v11.size).toBe(0);
+    expect(canSendState(pl, "@alice:x", "io.pollys_secret_word.config", v11)).toBe(false);
+  });
+  it("knows which room versions privilege creators", () => {
+    expect(["12", "13", "org.matrix.hydra.11"].map(creatorsPrivileged)).toEqual([true, true, true]);
+    expect(["1", "10", "11", undefined, 12].map(creatorsPrivileged)).toEqual([false, false, false, false, false]);
+  });
+});

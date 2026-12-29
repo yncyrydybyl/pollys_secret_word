@@ -20,8 +20,8 @@ import {
   type ConfigEntry, type CountedGuess, type DayBoard, type DigestContent, type KnownEvent, type Lang, type Ledger, type MedalId,
   type RejectReason, type RoomEvent as SimEvent, type RoomView,
 } from "@polly/sim";
-import { canSendState, type PowerLevels } from "./net/power";
-import { EV, MEMBER, POWER } from "./net/caps";
+import { canSendState, creatorsOf, type PowerLevels } from "./net/power";
+import { CREATE, EV, MEMBER, POWER } from "./net/caps";
 import type { Clock } from "./net/clock";
 import { MarcadeReporter } from "./net/marcade";
 import type { KV, Room, RoomEvent } from "./net/room";
@@ -89,6 +89,8 @@ export class Store {
   configSender = "";
   readonly ledgers = new Map<string, Ledger>();
   power: PowerLevels | null = null;
+  /** Room version 12+ creators (m.room.create sender + additional_creators): top power, not in power_levels. */
+  creators = new Set<string>();
   readonly members = new Set<string>();
   /** Newest origin_server_ts applied per state "type|state_key": hosts deliver state history in any order. */
   private stateTs = new Map<string, number>();
@@ -173,6 +175,7 @@ export class Store {
         safe(this.room.readState(EV.config, "")),
         safe(this.room.readState(EV.ledger)),
         safe(this.room.readState(POWER, "")),
+        safe(this.room.readState(CREATE, "")),
         safe(this.room.readState(MEMBER)),
         safe(this.room.readTimeline(EV.guess, 200)),
         safe(this.room.readTimeline(EV.pass, 60)),
@@ -224,7 +227,7 @@ export class Store {
   }
 
   ingest(e: RoomEvent, quiet: boolean) {
-    if (e.state_key !== undefined && (e.type === MEMBER || e.type === POWER || e.type === EV.config || e.type === EV.ledger) && this.isStale(e)) return;
+    if (e.state_key !== undefined && (e.type === MEMBER || e.type === POWER || e.type === CREATE || e.type === EV.config || e.type === EV.ledger) && this.isStale(e)) return;
     if (e.sender && e.sender !== this.me && e.type.startsWith("io.pollys_secret_word.")) this.active.set(e.sender, this.real());
     switch (e.type) {
       case EV.guess:
@@ -271,6 +274,11 @@ export class Store {
       case POWER:
         if ((e.state_key ?? "") !== "") return;
         this.power = e.content;
+        if (!quiet) this.emit({ k: "power" });
+        return;
+      case CREATE:
+        if ((e.state_key ?? "") !== "") return;
+        this.creators = creatorsOf(e);
         if (!quiet) this.emit({ k: "power" });
         return;
       case MEMBER: {
@@ -480,7 +488,7 @@ export class Store {
 
   /** May I change the room's language / time zone? null = unknown (try). */
   canConfigure(): boolean | null {
-    return canSendState(this.power, this.me, EV.config);
+    return canSendState(this.power, this.me, EV.config, this.creators);
   }
 
   /**
@@ -573,7 +581,7 @@ export class Store {
     const key = `polly.ledger.${this.scope}`;
     if (this.loadJSON<string>(key, "") === sig) return false;
     this.lastLedgerAt = this.real();
-    if (!this.stateBlocked && canSendState(this.power, this.me, EV.ledger) !== false) {
+    if (!this.stateBlocked && canSendState(this.power, this.me, EV.ledger, this.creators) !== false) {
       try { await this.room.sendState(EV.ledger, this.me, c); this.saveJSON(key, sig); return true; } catch { this.stateBlocked = true; }
     }
     try { await this.room.send(EV.ledger, c); this.saveJSON(key, sig); return true; } catch { return false; }

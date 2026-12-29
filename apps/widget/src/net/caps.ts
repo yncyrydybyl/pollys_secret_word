@@ -17,6 +17,8 @@ export type EvType = (typeof EV)[keyof typeof EV];
 
 export const POWER = "m.room.power_levels";
 export const MEMBER = "m.room.member";
+/** Read only: room version 12 creators (sender + additional_creators) have the top power level. */
+export const CREATE = "m.room.create";
 /** Element's room widget layout (containers top/right/center; "center" = maximised). */
 export const LAYOUT = "io.element.widgets.layout";
 export const REQUIRES_CLIENT = "io.element.requires_client";
@@ -37,7 +39,7 @@ const ev = (dir: "send" | "receive", type: string) => `org.matrix.msc2762.${dir}
 export function capabilitiesFor(clientId: string): string[] {
   const out = [REQUIRES_CLIENT];
   for (const t of STATE_TYPES) out.push(st("send", t), st("receive", t));
-  out.push(st("receive", MEMBER), st("receive", POWER, ""));
+  out.push(st("receive", MEMBER), st("receive", POWER, ""), st("receive", CREATE, ""));
   for (const t of TIMELINE_TYPES) out.push(ev("send", t), ev("receive", t));
   if (layoutCapable(clientId)) out.push(st("send", LAYOUT, ""), st("receive", LAYOUT, ""));
   return out;

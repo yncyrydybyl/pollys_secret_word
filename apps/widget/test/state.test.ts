@@ -532,4 +532,25 @@ describe("Store: state history from the host (several events per key, any order)
     expect(a.room.sent.filter((s) => s.type === EV.ledger).map((s) => s.state_key)).toEqual([ANN]);
   });
 
+  it("gives room version 12 creators and additional_creators the top level, though power_levels does not list them", async () => {
+    const hub = new Hub();
+    hub.stamp(ANN, "m.room.create", { room_version: "12", additional_creators: [BEN] }, "");
+    hub.stamp(ANN, "m.room.power_levels", { users: {}, users_default: 0, state_default: 50, events: {} }, "");
+    hub.queue = [];
+    const a = await client(hub, ANN, "Ann");
+    const b = await client(hub, BEN, "Ben");
+    const c = await client(hub, CY, "Cy");
+    expect(a.store.canConfigure()).toBe(true);
+    expect(b.store.canConfigure()).toBe(true);
+    expect(c.store.canConfigure()).toBe(false);
+  });
+
+  it("keeps older room versions on power_levels alone (the creator is listed there)", async () => {
+    const hub = new Hub();
+    hub.stamp(ANN, "m.room.create", { room_version: "11", creator: ANN }, "");
+    hub.stamp(ANN, "m.room.power_levels", { users: {}, users_default: 0, state_default: 50, events: {} }, "");
+    hub.queue = [];
+    const a = await client(hub, ANN, "Ann");
+    expect(a.store.canConfigure()).toBe(false);
+  });
 });
