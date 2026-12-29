@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { capabilitiesFor, EV, FORBIDDEN, NS, STATE_TYPES, TIMELINE_TYPES } from "../src/net/caps";
 import { Clock, nextAnchor, parseAnchor, parseClockParams } from "../src/net/clock";
 import { MarcadeReporter } from "../src/net/marcade";
-import { latestState, LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
+import { latestState, userOf, LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
 import { canSendState, creatorsOf, creatorsPrivileged, userLevel } from "../src/net/power";
 import { kv } from "./hub";
 
@@ -237,5 +237,13 @@ describe("power: room version 12 creators", () => {
   it("knows which room versions privilege creators", () => {
     expect(["12", "13", "org.matrix.hydra.11"].map(creatorsPrivileged)).toEqual([true, true, true]);
     expect(["1", "10", "11", undefined, 12].map(creatorsPrivileged)).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe("userOf: own id and name from the widget URL", () => {
+  it("reads userId/displayName, and the raw matrix_* template names when the host used its own template", () => {
+    expect(userOf(new URLSearchParams("userId=@a:x&displayName=Ann"))).toEqual({ me: "@a:x", name: "Ann" });
+    expect(userOf(new URLSearchParams("matrix_user_id=@a:x&matrix_display_name=Ann"))).toEqual({ me: "@a:x", name: "Ann" });
+    expect(userOf(new URLSearchParams("matrix_user_id=@a:x"))).toEqual({ me: "@a:x", name: "@a:x" });
   });
 });

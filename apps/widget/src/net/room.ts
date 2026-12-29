@@ -26,6 +26,16 @@ export { EV, NS, POWER, MEMBER, CREATE, LAYOUT, layoutCapable } from "./caps";
  */
 export const clientIdOf = (q: URLSearchParams) => q.get("clientId") ?? q.get("client_id") ?? "";
 
+/**
+ * Own user id and display name from the URL. Besides the documented userId/displayName, accept the
+ * raw template names (matrix_user_id, matrix_display_name): the Marcade Player's Apps path fills
+ * its own template when a catalog add_widget_url has no query, and then userId would be missing.
+ */
+export const userOf = (q: URLSearchParams): { me: string; name: string } => {
+  const me = q.get("userId") ?? q.get("matrix_user_id") ?? "";
+  return { me, name: q.get("displayName") ?? q.get("matrix_display_name") ?? me };
+};
+
 export interface RoomEvent {
   type: string;
   sender: string;
@@ -120,8 +130,9 @@ export class MatrixRoom implements Room {
 
   /** Must run synchronously at module load: Element sends its capabilities request once, on iframe load. */
   constructor(private api: WidgetApi, q: URLSearchParams, private clock?: Clock) {
-    this.me = q.get("userId") ?? "";
-    this.myName = q.get("displayName") ?? this.me;
+    const u = userOf(q);
+    this.me = u.me;
+    this.myName = u.name;
     this.widgetId = q.get("widgetId") ?? q.get("matrix_widget_id") ?? "";
     this.clientId = clientIdOf(q);
     this.roomId = q.get("roomId") ?? q.get("matrix_room_id") ?? "";
