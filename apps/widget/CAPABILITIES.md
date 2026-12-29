@@ -34,6 +34,11 @@ A unit test (`test/room.test.ts`) fails when a requested capability is missing f
 **Never requested:** `m.room.message` (the Crew card is copied by the player, not posted), `m.room.encrypted`, any wildcard,
 and `send.state_event:m.room.power_levels`.
 
+**State order:** hosts answer `read_events` for state differently (next.marcade.app returns state history newest
+first, e.g. a `join` and the older `invite` of the same user; Element returns the current state). The widget keeps only
+the newest event per (type, state key) by `origin_server_ts`, whatever the order (`latestState` in `src/net/room.ts`,
+`Store.isStale` in `src/state.ts`).
+
 Custom actions (no capability; other hosts refuse them and the game ignores the refusal):
 
 - `io.marcade.medal {id, name, icon}`: one of the 11 medals in GAME.md §7, once per session, name in the player's language.

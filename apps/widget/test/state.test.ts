@@ -455,3 +455,81 @@ describe("Store: medals and progress", () => {
     expect(room.marcadeCalls.filter(([a]) => a === "io.marcade.medal")).toHaveLength(3);
   });
 });
+
+describe("Store: state history from the host (several events per key, any order)", () => {
+  const ANN = "@ann:example.org", BEN = "@ben:example.org", CY = "@cy:example.org", DOT = "@dot:example.org";
+  const member = (hub: Hub, uid: string, membership: string, by = uid) => {
+    vi.advanceTimersByTime(1000);
+    return hub.stamp(by, "m.room.member", { membership, displayname: uid.slice(1, 4) }, uid);
+  };
+  /** Ann created the room and invited three people who then joined (the host keeps the invites in its answer). */
+  function busyRoom() {
+    const hub = new Hub();
+    hub.stateHistory = true;
+    member(hub, ANN, "join");
+    for (const u of [BEN, CY, DOT]) member(hub, u, "invite", ANN);
+    for (const u of [BEN, CY, DOT]) member(hub, u, "join");
+    hub.queue = [];
+    return hub;
+  }
+
+  it("keeps the join when the host returns the older invite after it: everybody is a member, passes reach them", async () => {
+    const hub = busyRoom();
+    const a = await client(hub, ANN, "Ann");
+    expect([...a.store.members].sort()).toEqual([ANN, BEN, CY, DOT]);
+    expect(a.store.passTargets().sort()).toEqual([BEN, CY, DOT]);
+  });
+
+  it("is not alone in a busy room: the guess carries no alone flag and the daily limit of 2 applies", async () => {
+    const hub = busyRoom();
+    const a = await client(hub, ANN, "Ann");
+    expect(a.store.alone()).toBe(false);
+    expect(a.store.myCrackers()).toBe(2);
+    const ws = misses();
+    for (const w of ws.slice(0, 2)) { await a.store.feed(w); hub.deliver(); await flush(); }
+    expect(await a.store.feed(ws[2]!)).toEqual({ ok: false, reason: "no-crackers" });
+    const sent = a.room.sent.filter((s) => s.type === EV.guess).map((s) => s.content as { alone?: boolean });
+    expect(sent).toHaveLength(2);
+    expect(sent.some((c) => c.alone)).toBe(false);
+  });
+
+  it("ignores a stale membership pushed live after a newer one, and still honours a real leave", async () => {
+    const hub = busyRoom();
+    const a = await client(hub, ANN, "Ann");
+    const oldInvite = hub.log.find((e) => e.type === "m.room.member" && e.state_key === BEN && e.content.membership === "invite")!;
+    a.room.push(oldInvite);
+    expect(a.store.members.has(BEN)).toBe(true);
+    member(hub, BEN, "leave");
+    hub.deliver(); await flush();
+    expect(a.store.members.has(BEN)).toBe(false);
+  });
+
+  it("is not alone when somebody else fed today, even if the member list only shows me", async () => {
+    const hub = new Hub();
+    member(hub, ANN, "join");
+    hub.queue = [];
+    const a = await client(hub, ANN, "Ann");
+    expect(a.store.alone()).toBe(true);
+    const b = new FakeRoom(hub, BEN, "Ben"); // Ben's join is unknown to Ann (missed), but his guess arrives
+    await b.send(EV.guess, { v: 1, day: DAY, word: misses()[0]! });
+    hub.deliver([a.room]); await flush();
+    expect(a.store.alone()).toBe(false);
+    expect(a.store.myCrackers()).toBe(2);
+  });
+
+  it("uses the newest power levels, not the room's original ones", async () => {
+    const hub = new Hub();
+    hub.stateHistory = true;
+    hub.stamp("@admin:example.org", "m.room.power_levels", { users: { "@admin:example.org": 100 }, state_default: 50, events: {} }, "");
+    vi.advanceTimersByTime(5000);
+    hub.stamp("@admin:example.org", "m.room.power_levels", { users: { "@admin:example.org": 100 }, state_default: 50, events: { [EV.config]: 0, [EV.ledger]: 0 } }, "");
+    hub.queue = [];
+    const a = await client(hub, ANN, "Ann");
+    expect(a.store.canConfigure()).toBe(true);
+    await a.store.feed(secret());
+    hub.deliver(); await flush();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(a.room.sent.filter((s) => s.type === EV.ledger).map((s) => s.state_key)).toEqual([ANN]);
+  });
+
+});

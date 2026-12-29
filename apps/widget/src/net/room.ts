@@ -72,9 +72,30 @@ export const toEv = (e: IRoomEvent | Record<string, unknown>): RoomEvent | null 
   };
 };
 
-/** Display names from m.room.member, shared by both room kinds. */
-function noteMember(names: Map<string, string>, e: RoomEvent): void {
+/**
+ * Keeps only the newest event per (type, state_key), by origin_server_ts (later in the list wins a
+ * tie). Hosts differ: next.marcade.app answers read_events with state history newest first
+ * (join, then the older invite), Element with the current state only. Order of the input does not matter.
+ */
+export function latestState(events: RoomEvent[]): RoomEvent[] {
+  const out = new Map<string, RoomEvent>();
+  for (const e of events) {
+    if (e.state_key === undefined) continue;
+    const k = `${e.type}|${e.state_key}`;
+    const cur = out.get(k);
+    if (!cur || e.ts >= cur.ts) out.set(k, e);
+  }
+  return [...out.values()];
+}
+
+/** Display names from m.room.member, shared by both room kinds (an older event never overrides a newer one). */
+function noteMember(names: Map<string, string>, e: RoomEvent, seen?: Map<string, number>): void {
   if (e.type !== MEMBER || !e.state_key) return;
+  if (seen) {
+    const prev = seen.get(e.state_key);
+    if (prev !== undefined && e.ts < prev) return;
+    seen.set(e.state_key, e.ts);
+  }
   const n = e.content.displayname;
   if (typeof n === "string" && n.trim()) names.set(e.state_key, n.trim().slice(0, 40));
 }
@@ -90,6 +111,7 @@ export class MatrixRoom implements Room {
   myName: string;
   ready: Promise<boolean>;
   names = new Map<string, string>();
+  private nameTs = new Map<string, number>();
   private subs: ((e: RoomEvent) => void)[] = [];
   /** Events that arrive before anybody listens (Element pushes the room state once, right after the
    *  capabilities are approved, often before the store is up). Flushed to the first listener. */
@@ -137,7 +159,7 @@ export class MatrixRoom implements Room {
   }
 
   private emit(e: RoomEvent) {
-    noteMember(this.names, e);
+    noteMember(this.names, e, this.nameTs);
     if (e.type === MEMBER && e.state_key === this.me && this.names.has(this.me)) this.myName = this.names.get(this.me)!;
     if (this.buf) { if (this.buf.length < 2000) this.buf.push(e); return; }
     this.subs.forEach((f) => f(e));
@@ -146,7 +168,7 @@ export class MatrixRoom implements Room {
   private async loadNames() {
     try {
       for (const e of await this.readState(MEMBER)) {
-        noteMember(this.names, e);
+        noteMember(this.names, e, this.nameTs);
         if (this.subs.length) this.subs.forEach((f) => f(e));
       }
       if (this.names.has(this.me)) this.myName = this.names.get(this.me)!;
@@ -157,7 +179,7 @@ export class MatrixRoom implements Room {
 
   async readState(type: string, stateKey?: string) {
     const r = await this.api.readStateEvents(type, 200, stateKey);
-    return r.map(toEv).filter((e): e is RoomEvent => !!e);
+    return latestState(r.map(toEv).filter((e): e is RoomEvent => !!e));
   }
   async readTimeline(type: string, limit: number) {
     const r = await this.api.readRoomEvents(type, limit);

@@ -90,6 +90,8 @@ export class Store {
   readonly ledgers = new Map<string, Ledger>();
   power: PowerLevels | null = null;
   readonly members = new Set<string>();
+  /** Newest origin_server_ts applied per state "type|state_key": hosts deliver state history in any order. */
+  private stateTs = new Map<string, number>();
   /** sender -> real local time their perch claim arrived */
   readonly perches = new Map<string, number>();
   pending: Pending[] = [];
@@ -207,7 +209,22 @@ export class Store {
 
   // ------------------------------------------------------------ ingest
 
+  /**
+   * State events: apply only the newest per (type, state_key). Hosts return several events per key
+   * (next.marcade.app: history newest first, so an old invite would undo the join and old power levels
+   * would win), and live pushes can interleave with reads. A tie (same ts) takes the later one.
+   */
+  private isStale(e: RoomEvent): boolean {
+    if (e.state_key === undefined) return false;
+    const k = `${e.type}|${e.state_key}`;
+    const prev = this.stateTs.get(k);
+    if (prev !== undefined && e.ts < prev) return true;
+    this.stateTs.set(k, e.ts);
+    return false;
+  }
+
   ingest(e: RoomEvent, quiet: boolean) {
+    if (e.state_key !== undefined && (e.type === MEMBER || e.type === POWER || e.type === EV.config || e.type === EV.ledger) && this.isStale(e)) return;
     if (e.sender && e.sender !== this.me && e.type.startsWith("io.pollys_secret_word.")) this.active.set(e.sender, this.real());
     switch (e.type) {
       case EV.guess:
@@ -353,7 +370,11 @@ export class Store {
    * `alone`, which lifts the cap while nobody else has fed today. Unknown membership is not alone.
    */
   alone(): boolean {
-    return this.members.size > 0 && [...this.members].every((u) => u === this.me);
+    if (this.members.size === 0 || ![...this.members].every((u) => u === this.me)) return false;
+    // somebody else is clearly around (fed today, or sent game events lately): not alone, whatever the member list says
+    if (this.view.todayBoard.counted.some((g) => g.sender !== this.me)) return false;
+    for (const [u, t] of this.active) if (u !== this.me && this.real() - t < ACTIVE_MS) return false;
+    return true;
   }
 
   /** Crackers I can feed right now (own pending ones already taken off). */

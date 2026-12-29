@@ -15,6 +15,8 @@ export class Hub {
   hideTimelineFrom = new Set<FakeRoom>();
   /** Senders whose state events are refused (power level too low). */
   forbidState = new Set<string>();
+  /** Answer readState like next.marcade.app: every state event ever sent for the type, newest first (old ones included). */
+  stateHistory = false;
 
   stamp(sender: string, type: string, content: Record<string, unknown>, stateKey?: string, ts = Date.now()): RoomEvent {
     const e: RoomEvent = { type, sender, content, event_id: `$ev${String(++this.n).padStart(4, "0")}`, ts, ...(stateKey !== undefined ? { state_key: stateKey } : {}) };
@@ -55,6 +57,7 @@ export class FakeRoom implements Room {
   push(e: RoomEvent) { this.subs.forEach((f) => f(e)); }
   onEvent(cb: (e: RoomEvent) => void) { this.subs.push(cb); }
   async readState(type: string, stateKey?: string) {
+    if (this.hub.stateHistory) return this.hub.log.filter((e) => e.type === type && e.state_key !== undefined && (stateKey === undefined || e.state_key === stateKey)).slice().reverse();
     return [...this.hub.state.values()].filter((e) => e.type === type && (stateKey === undefined || e.state_key === stateKey));
   }
   async readTimeline(type: string, limit: number) {

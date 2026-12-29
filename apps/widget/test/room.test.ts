@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { capabilitiesFor, EV, FORBIDDEN, NS, STATE_TYPES, TIMELINE_TYPES } from "../src/net/caps";
 import { Clock, nextAnchor, parseAnchor, parseClockParams } from "../src/net/clock";
 import { MarcadeReporter } from "../src/net/marcade";
-import { LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
+import { latestState, LOCAL_LOG, LOCAL_MAX, LocalRoom, localChannelName, localLogKey, localMxid, toEv, type RoomEvent } from "../src/net/room";
 import { kv } from "./hub";
 
 /** Two BroadcastChannel ends wired to each other (each tab hears the others, never itself). */
@@ -199,3 +199,22 @@ describe("Marcade reporter", () => {
     expect(r.progress(1, 1)).toBe(false);
   });
 });
+
+describe("latestState: one event per (type, state_key), the newest by origin_server_ts", () => {
+  const m = (key: string, membership: string, ts: number, type = "m.room.member"): RoomEvent =>
+    ({ type, sender: key, content: { membership }, event_id: `$${key}${ts}`, ts, state_key: key });
+  it("keeps the join over an older invite whatever the order the host returns them in", () => {
+    const newestFirst = [m("@b:x", "join", 20), m("@b:x", "invite", 10), m("@a:x", "join", 1)];
+    for (const list of [newestFirst, [...newestFirst].reverse()]) {
+      const out = latestState(list);
+      expect(out).toHaveLength(2);
+      expect(out.find((e) => e.state_key === "@b:x")!.content.membership).toBe("join");
+    }
+  });
+  it("keeps different types apart and drops timeline events", () => {
+    const pl = (ts: number) => m("", "x", ts, "m.room.power_levels");
+    const out = latestState([pl(5), pl(9), pl(1), { ...m("@a:x", "join", 3), state_key: undefined }]);
+    expect(out.map((e) => e.ts)).toEqual([9]);
+  });
+});
+
