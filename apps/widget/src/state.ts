@@ -31,6 +31,9 @@ export const SETTLE_MS = 4000;
 export const HELLO_EVERY_MS = 20_000;
 export const DIGEST_EVERY_MS = 10_000;
 export const PERCH_SHOW_MS = 20_000;
+/** Re-asking for a digest while history is still missing: 20 s, 40 s, 80 s ... up to 10 min, at most HELLO_MAX_TRIES per session. */
+export const HELLO_MAX_MS = 10 * 60_000;
+export const HELLO_MAX_TRIES = 8;
 export const PERCH_EVERY_MS = 30_000;
 export const LEDGER_EVERY_MS = 30_000;
 /** Matrix events must stay well under 64 KiB. */
@@ -114,6 +117,8 @@ export class Store {
   private readyAt = 0;
   private lastChangeAt = 0;
   private lastHelloAt = -Infinity;
+  private helloTries = 0;
+  private helloWait = HELLO_EVERY_MS;
   private lastDigestAt = -Infinity;
   private lastPerchAt = -Infinity;
   private lastLedgerAt = -Infinity;
@@ -364,6 +369,7 @@ export class Store {
     for (const [u, at] of this.perches) if (this.real() - at > PERCH_SHOW_MS) { this.perches.delete(u); dirty = true; }
     for (const p of this.pending) if (p.day !== t) { this.pending = this.pending.filter((x) => x !== p); dirty = true; }
     if (dirty) this.emit({ k: "view" });
+    this.reaskHello();
   }
 
   /** Nothing pending of ours and nothing new for SETTLE_MS: a solve or miss now counts. */
@@ -519,7 +525,23 @@ export class Store {
   hello() {
     if (this.room.mode !== "matrix" || this.real() - this.lastHelloAt < HELLO_EVERY_MS) return;
     this.lastHelloAt = this.real();
+    this.helloTries++;
     void this.room.send(EV.hello, { v: 1 }).catch(() => undefined);
+  }
+
+  /**
+   * The first hello can go unanswered (an E2EE newcomer whose keys arrive late, peers whose clients
+   * cannot decrypt it yet, nobody online). While history is still missing and somebody else is in
+   * the room (or wrote a ledger), ask again with a doubling wait; stop once a digest filled the gap.
+   */
+  private reaskHello() {
+    if (!this.loaded || !this.connected || this.room.mode !== "matrix" || this.helloTries === 0) return;
+    if (!this.syncNeeded()) { this.helloWait = HELLO_EVERY_MS; return; }
+    if (this.helloTries >= HELLO_MAX_TRIES) return;
+    const others = [...this.members].some((u) => u !== this.me) || [...this.ledgers.keys()].some((u) => u !== this.me);
+    if (!others || this.real() - this.lastHelloAt < this.helloWait) return;
+    this.helloWait = Math.min(this.helloWait * 2, HELLO_MAX_MS);
+    this.hello();
   }
 
   /** The digest to send: recent days from known events, shrunk until it fits one event. */

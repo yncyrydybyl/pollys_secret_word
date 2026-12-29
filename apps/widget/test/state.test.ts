@@ -554,3 +554,54 @@ describe("Store: state history from the host (several events per key, any order)
     expect(a.store.canConfigure()).toBe(false);
   });
 });
+
+describe("Store: catch-up is asked again while history is missing", () => {
+  const ANN = "@ann:example.org", CLEO = "@cleo:example.org";
+  const join = (hub: Hub, uid: string) => hub.stamp(uid, "m.room.member", { membership: "join" }, uid);
+
+  it("re-sends the hello with a growing wait when the first one goes unanswered, and stops once a digest arrives", async () => {
+    const hub = new Hub();
+    join(hub, ANN);
+    const a = await client(hub, ANN, "Ann");
+    const ws = misses();
+    await a.store.feed(ws[0]!);
+    hub.deliver(); await flush();
+    join(hub, CLEO);
+    hub.deliver(); await flush();
+    // Cleo is new on an encrypted room: she cannot read the old timeline, and her first hello is lost
+    const room = new FakeRoom(hub, CLEO, "Cleo");
+    hub.hideTimelineFrom.add(room);
+    const c = new Store(room, new Clock(), { kv: kv(), random: () => 0 });
+    await c.load();
+    const hellos = () => room.sent.filter((s) => s.type === EV.hello).length;
+    expect(hellos()).toBe(1);
+    hub.queue = []; // nobody could read it
+    const tickFor = async (ms: number) => { for (let t = 0; t < ms; t += 1000) { await vi.advanceTimersByTimeAsync(1000); c.tick(); } };
+    await tickFor(19_000);
+    expect(hellos()).toBe(1);
+    await tickFor(2000);
+    expect(hellos()).toBe(2); // after 20 s
+    hub.queue = [];
+    await tickFor(30_000);
+    expect(hellos()).toBe(2); // the next wait is 40 s
+    await tickFor(12_000);
+    expect(hellos()).toBe(3);
+    hub.deliver(); await flush(); // this one reaches Ann
+    await vi.advanceTimersByTimeAsync(3000);
+    hub.deliver(); await flush();
+    expect(c.board.counted.map((g) => g.word)).toEqual([ws[0]]);
+    await tickFor(15 * 60_000);
+    expect(hellos()).toBe(3);
+  });
+
+  it("does not keep asking in a room where nobody else is a member", async () => {
+    const hub = new Hub();
+    join(hub, CLEO);
+    hub.queue = [];
+    const room = new FakeRoom(hub, CLEO, "Cleo");
+    const c = new Store(room, new Clock(), { kv: kv(), random: () => 0 });
+    await c.load();
+    for (let t = 0; t < 600; t++) { await vi.advanceTimersByTimeAsync(1000); c.tick(); }
+    expect(room.sent.filter((s) => s.type === EV.hello).length).toBe(1);
+  });
+});
