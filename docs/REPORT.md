@@ -66,6 +66,20 @@ Ported from Bunkerfunk's `deploy/`: `Dockerfile` (alpine precompress gzip + brot
 | Game home | tap the card | "Polly's Secret Word", tagline, Play / Create group / Find a group: `apk-02-game-home.png` |
 | Play | tap Play | the READY/GO splash shows Polly's icon (`apk-03-go-splash.png`), then **createRoom fails on matrix.marcade.app**. 1st try: `429 "Server is unavailable"` (`apk-04-play-createroom-429.png`). 2nd to 4th try over about 5 minutes: `503 "Unable to introspect the access token"` (`apk-05-play-introspect-503.png`). Unauthenticated `/_matrix/client/versions` answers 200, so the access-token check (MAS introspection) on the live homeserver is failing. This is not a game bug. **No round was played inside the APK** |
 
+### Multiplayer test round fixes (2026-12-29)
+
+A multiplayer round on real homeservers (Element Web and next.marcade.app, plain and encrypted rooms, two homeservers) passed the game loop, races, reloads, late joiners and German, but found these game bugs. All are fixed, each with unit tests that fail before the fix. `npm test` 182/182, typecheck and build ok.
+
+| Severity | Issue | Fix |
+|---|---|---|
+| major | Member list collapsed to the room creator: the hosts return several `m.room.member` events per user, newest first, so the older `invite` undid the `join`. Passes only listed the creator, `alone()` was true in a 4-member room (a guess went out with `alone: true` and skipped the cap of 2), "Just you here" showed in busy rooms | `9ee0e78`: the store applies a state event only if its `origin_server_ts` is not older than the one held for that (type, state key): members, power levels, config, ledgers and display names, in any delivery order (`Store.isStale`, `latestState` in `net/room.ts`). `alone()` is also false once someone else fed today or sent game events lately |
+| major | Power levels: the oldest `m.room.power_levels` won, so ledgers went to the timeline and the language setting was hidden from members who may change it | same commit |
+| major | Room version 12: the creator (and `additional_creators`) are not in `power_levels.users`, so the creator got `users_default` | `43df6b2`: reads `m.room.create` (new read-only capability `receive.state_event:m.room.create#`, so returning players see one new consent line) and treats v12+ creators as top level |
+| minor | The catch-up hello was sent once; an unanswered one (E2EE keys late, nobody online) left a late or new-device player on an empty board | `0e60118`: re-ask while history is missing and someone else is in the room, after 20 s, 40 s, 80 s ... up to 10 min, at most 8 times |
+| minor | With the Player's own URL template (`matrix_user_id`, catalog `add_widget_url` without a query) the own user id was empty | `68a00d7`: falls back to `matrix_user_id` / `matrix_display_name` |
+
+Still open from that round, not in this repo: the Player shows the raw room id in the header; Polly's catalog `add_widget_url` has no `widgetId` (the game falls back to `matrix_widget_id`; without either it would start in local mode).
+
 ## 3. Open issues
 
 | Severity | Issue | Where |
